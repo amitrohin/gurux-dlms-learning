@@ -284,11 +284,16 @@ void HDLC_FRAMER_reset(HDLC_FRAMER *framer);
  *     V(R), мы увеличиваем V(R) на 1 по модулю 8 и подставляем это новое V(R) в поле
  *     N(R) своих ответных кадров (подтверждая тем самым прием всех кадров вплоть до
  *     V(R) - 1).
- */ 
+ */
+enum hdlc_sess_state {
+    HDLC_SESS_NDM,
+};
 typedef struct hdlc_sess {
     LIST_ENTRY(hdlc_sess) mux_ent;
     hdlc_addr_t client, server;
     int nref;
+    int flags;
+#define HDLC_SESS_SNIFFER   1
     int8_t vs, vr;
     HDLC *hdlc;
 } HDLC_SESS;
@@ -298,9 +303,10 @@ inline void HDLC_SESS_init(HDLC_SESS *sess) {
     sess->client.lower = -1;
     sess->server.upper = -1;
     sess->server.lower = -1;
-    sess->nref = -1;
-    sess->vs = -1;
-    sess->vr = -1;
+    sess->nref = 1;
+    sess->flags = 0;
+    sess->vs = 0;
+    sess->vr = 0;
     sess->hdlc = NULL;
 }
 

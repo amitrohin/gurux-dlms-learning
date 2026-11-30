@@ -92,7 +92,6 @@ int main(int argc, char *argv[]) {
 #endif
 
     /*
-
     typedef struict hdlc_sess {
         int16_t DA_upper;
         int16_t DA_lower;
@@ -262,14 +261,15 @@ int main(int argc, char *argv[]) {
     HDLC_SESS_fini(hdlc_sess);
     */
 
+
+
+
     static IO io[1];
     static HDLC_FRAMER framer[1];
-    static HDLC_MUX hdlc_mux[1];
 
     IO_init(io, dup(STDIN_FILENO));
-    HDLC_MUX_init(hdlc_mux);
-
     HDLC_FRAMER_init(framer);
+
     while (1) {
         int rc = HDLC_FRAMER_update(framer, io);
         if (rc < 0)
@@ -278,20 +278,21 @@ int main(int argc, char *argv[]) {
             break;
         if (rc == 1) {
             HDLC_AUTOPTR(hdlc);
-            HDLC_SESS_AUTOPTR(sess);
 
             hdlc = HDLC_FRAMER_get_hdlc(framer);
             assert(hdlc);
-
             /* HDLC_dump_frame(hdlc); */
-
-            HDLC_FRAMER_reset(framer);  /* HDLC_Complete -> HDLC_Initial */
+            HDLC_FRAMER_reset(framer);
 
             sess = HDLC_MUX_get_sess(hdlc_mux, hdlc->DA, hdlc->SA);
             if (!sess) {
-                sess = HDLC_SESS_create();
-                if (!sess)
-                    egoto2(E1, errno, "HDLC_SESS_create() failed.");
+                int16_t llc_dsap, llc_ssap, llc_control;
+                hdlc_addr_t client, server;
+
+                client.upper = -1;
+                client.lower = -1;
+                server.upper = -1;
+                server.lower = -1;
 
                 /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
                  *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
@@ -303,28 +304,106 @@ int main(int argc, char *argv[]) {
                  *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
                  *    DM, FRMR) LLC-заголовка нет.
                  */
-                    int expect_llc = 0;
-                    if (ctx->hdlc == hdlc) {
-                        switch (hdlc->control.type) {
-                            case HDLC_S:
-                                break;
-                            case HDLC_U:
-                                if (hdlc->control.u.cmd != HDLC_U_UI)
-                                    break;
-                                __attribute__((fallthrough));
-                            case HDLC_I:
-                                expect_llc = 1;
-                        }
+                uint8_t *p = hdlc->frame.buf + hdlc->payload_offset;
+                if (hdlc->control.type == HDLC_I) {
+                    if (hdlc->payload_len < 3)
+                        /* [!] это маленький пакет по которому я не могу
+                         * построить сессию, т.к. не понимаю кто клиент,
+                         * а кто сервер.
+                         */
+                        continue;
+                    /* DSAP - Destination Link Service Access Point */
+                    llc_dsap = -1;
+                    if (p[0] != 0xe6) {
+                        elog("Недопустимое значение "
+                            "Destination LSAP: 0x%02x (Должно всегда быть "
+                            "0xe6).", p[0]);
+                        continue;
                     }
+                    llc_dsap = p[0];
 
-                    
-                if (!hdlc->fragment_bit)
-                    ;
+                    /* SSAP - Source Link Service Access Point */
+                    /* 0xe6 - request, 0xe7 - response */
+                    llc_ssap = -1;
+                    if (p[1] == 0e6) {
+                        hdlc->llc_ssap = p[1];
+                        client = hdlc->SA;
+                        server = hdlc->DA;
+                    } else if (p[1] == 0xe7) {
+                        hdlc->llc_ssap = p[1];
+                        client = hdlc->DA;
+                        server = hdlc->SA;
+                    } else
+                        continue;
 
-                    /* В общем случае мы не можем в пакете с битом
-                     * фрагментации точно определить кто в нем сервер, а
-                     * кто клиент. Тем не менее есть не
+                    llc_control = -1;
+                    if (p[2] != 0)
+                        egoto2_set("LLC Quality/Control байт всегда должен "
+                            "быть 0, но получен 0x%02x.", p[2]);
+                    llc_control = p[2];
+
+                    hdlc->llc_dsap = llc_dsap;
+                    hdlc->llc_ssap = llc_ssap;
+                    hdlc->llc_control = llc_control;
+                } if (hdlc->control.type == HDLC_S) {
+                    /* RR и RNR могут использоваться обоими сторонами, новую
+                     * сессию на их основе не создать.
                      */
+                    continue;
+                } else if (HDLC_U)
+                        if (hdlc->control.u.cmd == HDLC_U_UI)
+                            expect_llc = 1;
+                        break;
+                
+
+                sess = HDLC_SESS_create();
+                if (!sess)
+                    egoto2(E1, errno, "HDLC_SESS_create() failed.");
+                sess->client = client;
+                sess->server = server;
+                sess->hdlc = HDLC_attach(hdlc);
+
+
+
+                    case HDLC_S:
+                        break;
+                    case HDLC_U:
+                        if (hdlc->control.u.cmd == HDLC_U_UI)
+                            expect_llc = 1;
+                        break;
+                }
+
+                if (expect_llc) {
+                    /* DSAP - Destination Link Service Access Point */
+                    llc_dsap = -1;
+                    if (p[0] != 0xe6)
+                        egoto2_set(E0, EBADMSG, "Недопустимое значение "
+                            "Destination LSAP: 0x%02x (Должно всегда быть "
+                            "0xe6).", p[0]);
+                    llc_dsap = p[0];
+
+                    /* SSAP - Source Link Service Access Point */
+                    /* 0xe6 - request, 0xe7 - response */
+                    llc_ssap = -1;
+                    if (p[1] == 0e6)
+                        hdlc->llc_ssap = p[1];
+                    else if (p[1] == 0xe7)
+                        hdlc->llc_ssap = p[1];
+                    else
+                        egoto2_set(E0, EBADMSG, "Недопустимое значение "
+                            "Source LSAP: 0x%02x (Должно быть 0xe6 или "
+                            "0xe7).", p[1]);
+
+                    llc_control = -1;
+                    if (p[2] != 0)
+                        egoto2_set("LLC Quality/Control байт всегда должен "
+                            "быть 0, но получен 0x%02x.", p[2]);
+                    llc_control = p[2];
+
+                    hdlc->llc_dsap = llc_dsap;
+                    hdlc->llc_ssap = llc_ssap;
+                    hdlc->llc_control = llc_control;
+                } else if (!hdlc->fragment_bit)
 
                 /* XXX */
                 DHLC_MUX_set(hdlc_mux, sess);
