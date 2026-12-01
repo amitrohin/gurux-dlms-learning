@@ -361,6 +361,99 @@ inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]) {
 
 
 
+// Заголовок XID (ISO 8885 / ISO 13239)
+#define HDLC_XID_FORMAT_ID          0x81
+#define HDLC_XID_GROUP_ID           0x80
+
+// Теги параметров группы 0x80 (DLMS / СПОДЭС)
+#define HDLC_XID_TAG_MAX_INFO_TX    0x05  // Maximum information field length - transmit
+#define HDLC_XID_TAG_MAX_INFO_RX    0x06  // Maximum information field length - receive
+#define HDLC_XID_TAG_WIN_SIZE_TX    0x07  // Window size - transmit
+#define HDLC_XID_TAG_WIN_SIZE_RX    0x08  // Window size - receive
+
+typedef struct hdlc_xid_params {
+    uint16_t max_info_tx;
+    uint16_t max_info_rx;
+    uint8_t win_size_tx;
+    uint8_t win_size_rx;
+} HDLC_XID_PARAMS;
+
+inline int p_getc(uint8_t **p, size_t *len) {
+    int c = -1;
+    if (*len) {
+        c = *((*p)++);
+        (*len)--;
+    }
+    return c;
+}
+
+HDLC_XID_PARAMS *DHLC_U_SNRM_parse_xid_params(HDLC_XID_PARAMS *xid_params, void *payload, size_t payload_len) {
+    uint8_t *p;
+    size_t xlen;
+
+    if (!payload_len) {
+        xid_params->max_info_tx = 128;
+        xid_params->max_info_rx = 128;
+        xid_params->win_size_tx = 1;
+        xid_params->win_size_rx = 1;
+        return 0;
+    }
+    if (payload_len < 3)
+        egoto2_set(E0, EBADMSG, "Insufficient SNRM payload to parse XID.");
+    p = payload;
+    if (p[0] != HDLC_XID_FORMAT_ID || p[1] != HDLC_XID_GROUP_ID)
+        egoto2_set(E0, EBADMSG, "Параметры должны начинаться с байтов "
+            "0x%02x, 0x%02x, но получены 0x%00x, 0x%00x",
+            HDLC_XID_FORMAT_ID, HDLC_XID_GROUP_ID, p[0], p[1]);
+    if (p[2] == 0xff) {
+        log("WARNING: Длина параметров должна бы быть закодирована одним "
+            "байтом.");
+        if (plen < 5)
+            egoto2_set(E0, EBADMSG, "Недостаточно данных для двубайтового "
+                "кодирования длины параметров.");
+        xlen = ((uint16_t)p[3] << 8) | p[4];
+        p += 5;
+    } else {
+        xlen = p[2];
+        p += 3;
+    }
+    enum {
+        sInitial,
+        sTag,
+        sLen,_
+    } st;
+    while (1) {
+        int c = p_getc(&p, &xlen);
+        if (c < 0)
+            break;
+        c &= 0xff;
+        if (st == sInitial) {
+            if (c != HDLC_XID_TAG_MAX_INFO_TX &&
+                c != HDLC_XID_TAG_MAX_INFO_RX &&
+                c != HDLC_XID_TAG_WIN_SIZE_TX &&
+                c != HDLC_XID_TAG_WIN_SIZE_RX)
+            {
+                log("WARNING: Unknown xid tag: 0x%02x", c);
+                continue;
+            }
+            tag = c;
+            st = sLen;
+        } else if (st == sTag) {
+            tag_len = c;
+            if (:wq)
+            st = sLen;
+        } else if (st == sLen) {
+            if (!tag_len)
+                
+        }
+    }
+}
+
+
+
+
+
+
 #define HDLC_MUX_HASH_BITS  7
 #define HDLC_MUX_HASH_SIZE  (1 << HDLC_MUX_HASH_BITS)
 
@@ -412,23 +505,5 @@ inline void HDLC_MUX_set_sess(HDLC_MUX *mux, HDLC_SESS *sess) {
     size_t index = hdlc_mux_hash_index(sess->client, sess->server);
     LIST_INSERT_HEAD(mux->buckets + index, sess, mux_ent);
 }
-
-#if 0
-typedef struct hdlc_sess {
-    int8_t ns, nr;
-} HDLC_SESS;
-
-
-HDLC_FRAMER framer[1];
-HDLC_SESS sess[1];
-
-HDLC_FRAMER_init(framer)
-HDLC_SESS_init(sess);
-
-sess = HDLC_SESS_se(dau, dal, sau, sal);
-HDLC_SESS_();
-
-
-#endif
 
 #endif
