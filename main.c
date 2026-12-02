@@ -284,6 +284,26 @@ int main(int argc, char *argv[]) {
             /* HDLC_dump_frame(hdlc); */
             HDLC_FRAMER_reset(framer);
 
+            if (hdlc->control.type == HDLC_U && hdlc->control.u.cmd == HDLC_U_SNRM) {
+                HDLC_XID_PARAMS xid_params[1];
+                if (HDLC_XID_PARAMS_parse(xid_params, hdlc->frame.buf +
+                        hdlc->payload_offset, hdlc->payload_len))
+                {
+                    printf(
+                        "hdlc.u.snrm.xid.max_info_tx: %u\n"
+                        "hdlc.u.snrm.xid.max_info_rx: %u\n"
+                        "hdlc.u.snrm.xid.win_size_tx: %u\n"
+                        "hdlc.u.snrm.xid.win_size_rx: %u\n"
+                        , xid_params->max_info_tx
+                        , xid_params->max_info_rx
+                        , xid_params->win_size_tx
+                        , xid_params->win_size_rx
+                    );
+                }
+            }
+                    
+
+#if 0
             sess = HDLC_MUX_get_sess(hdlc_mux, hdlc->DA, hdlc->SA);
             if (!sess) {
                 int16_t llc_dsap, llc_ssap, llc_control;
@@ -408,6 +428,7 @@ int main(int argc, char *argv[]) {
                 /* XXX */
                 DHLC_MUX_set(hdlc_mux, sess);
             }
+#endif
 
 #if 0
             int rc = HDLC_SESS_update(sess, hdlc);
@@ -421,13 +442,13 @@ int main(int argc, char *argv[]) {
         }
     }
     HDLC_FRAMER_fini(framer);
-    HDLC_MUX_fini(hdlc_mux);
+    // HDLC_MUX_fini(hdlc_mux);
     IO_fini(io);
     return 0;
 
 E0: 
     HDLC_FRAMER_fini(framer);
-    HDLC_MUX_fini(hdlc_mux);
+    // HDLC_MUX_fini(hdlc_mux);
     IO_fini(io);
 
 #ifndef XXX

@@ -43,6 +43,8 @@ BINDIR ?= $(DESTDIR)/bin
 
 INSTALL ?= install
 
+
+
 define make =
 $(strip
 	$(eval .PHONY: all)
@@ -109,6 +111,21 @@ $(strip
 
 	$(eval .PHONY: clean)
 	$(eval clean:; @-for f in $$(OBJS) $$(DEPS) $$(PROGS); do unlink $$$$f 2>/dev/null && echo "unlink $$$$f"; done)
+
+	$(eval CTAGS = $(shell command -v exctags))
+	$(if $(CTAGS),
+		$(eval CTAGS_FLAGS = -R)
+	,
+		$(eval CTAGS = $(shell command -v uctags))
+		$(if $(CTAGS),
+			$(eval CTAGS_FLAGS = -R)
+		,
+			$(eval CTAGS = ctags)
+		)
+	)
+	$(info CTAGS = $(CTAGS))
+	$(info CTAGS_FLAGS = $(CTAGS_FLAGS))
+	$(eval ctags:; $$(CTAGS) -f $$@ $$(CTAGS_FLAGS) .)
 )
 endef
 $(call make)

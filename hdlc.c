@@ -10,13 +10,14 @@
 
 
 #define MAPENTRY(s)     [s] = #s
-#define CASENTRY(s)     case s: return #s;
+#define CASENTRY(v, s)  case s: v = #s; break;
 
 static char const *hdlc_type_strmap[] = {
     MAPENTRY(HDLC_I),
     MAPENTRY(HDLC_S),
     MAPENTRY(HDLC_U),
 };
+
 static inline char const *HDLC_strtype(enum hdlc_type type) {
     assert(type >= 0);
     assert(type < sizeof hdlc_type_strmap/sizeof hdlc_type_strmap[0]);
@@ -24,50 +25,52 @@ static inline char const *HDLC_strtype(enum hdlc_type type) {
 }
 
 static char const *HDLC_S_strcmd(enum hdlc_s_cmd cmd) {
+    char const *s = NULL;
     switch (cmd) {
-        CASENTRY(HDLC_S_RR)
-        CASENTRY(HDLC_S_RNR)
-        CASENTRY(HDLC_S_REJ)
-        CASENTRY(HDLC_S_SREJ)
+        CASENTRY(s, HDLC_S_RR)
+        CASENTRY(s, HDLC_S_RNR)
+        CASENTRY(s, HDLC_S_REJ)
+        CASENTRY(s, HDLC_S_SREJ)
+        default:
+            elog("Unknown HDLC S-frame command: %d", cmd);
     }
-    elog("Unknown HDLC S-frame command: %d", cmd);
-    return NULL;
-}
-static char const *HDLC_U_strcmd(enum hdlc_u_cmd cmd) {
-    switch (cmd) {
-        CASENTRY(HDLC_U_UI)
-        CASENTRY(HDLC_U_SNRM)
-        CASENTRY(HDLC_U_DISC)
-        CASENTRY(HDLC_U_UA)
-        CASENTRY(HDLC_U_FRMR)
-        CASENTRY(HDLC_U_DM)
-        CASENTRY(HDLC_U_SIM)
-        // CASENTRY(HDLC_U_RIM)
-        // CASENTRY(HDLC_U_SARM)
-        CASENTRY(HDLC_U_UP)
-        CASENTRY(HDLC_U_SABM)
-        // CASENTRY(HDLC_U_RD)
-        CASENTRY(HDLC_U_SARME)
-        CASENTRY(HDLC_U_SABME)
-        CASENTRY(HDLC_U_RSET)
-        CASENTRY(HDLC_U_XID)
-        CASENTRY(HDLC_U_SNRME)
-        CASENTRY(HDLC_U_TEST)
-        CASENTRY(HDLC_U_UIH)
-    }
-    elog("Unknown HDLC U-frame command: %d", cmd);
-    return NULL;
+    return s;
 }
 
+static char const *HDLC_U_strcmd(enum hdlc_u_cmd cmd) {
+    char const *s = NULL;
+    switch (cmd) {
+        CASENTRY(s, HDLC_U_UI)
+        CASENTRY(s, HDLC_U_SNRM)
+        CASENTRY(s, HDLC_U_DISC)
+        CASENTRY(s, HDLC_U_UA)
+        CASENTRY(s, HDLC_U_FRMR)
+        CASENTRY(s, HDLC_U_DM)
+        CASENTRY(s, HDLC_U_SIM)
+        // CASENTRY(s, HDLC_U_RIM)
+        // CASENTRY(s, HDLC_U_SARM)
+        CASENTRY(s, HDLC_U_UP)
+        CASENTRY(s, HDLC_U_SABM)
+        // CASENTRY(s, HDLC_U_RD)
+        CASENTRY(s, HDLC_U_SARME)
+        CASENTRY(s, HDLC_U_SABME)
+        CASENTRY(s, HDLC_U_RSET)
+        CASENTRY(s, HDLC_U_XID)
+        CASENTRY(s, HDLC_U_SNRME)
+        CASENTRY(s, HDLC_U_TEST)
+        CASENTRY(s, HDLC_U_UIH)
+        default:
+            elog("Unknown HDLC U-frame command: %d", cmd);
+    }
+    return s;
+}
 
 void HDLC_init(HDLC *hdlc) {
     hdlc->nref = 1;
     mbuf_init(&hdlc->frame);
     hdlc->length = 0;
-    hdlc->DA.upper = -1;
-    hdlc->DA.lower = -1;
-    hdlc->SA.upper = -1;
-    hdlc->SA.lower = -1;
+    hdlc_addr_init(&hdlc->DA);
+    hdlc_addr_init(&hdlc->SA);
     hdlc->fragment_bit = 0;
     hdlc->control.type = -1;
     hdlc->payload_offset = -1;
@@ -89,10 +92,8 @@ void HDLC_reset(HDLC *hdlc) {
     assert(hdlc->frame.nref == 1);
     mbuf_reset(&hdlc->frame);
     hdlc->length = 0;
-    hdlc->DA.upper = -1;
-    hdlc->DA.lower = -1;
-    hdlc->SA.upper = -1;
-    hdlc->SA.lower = -1;
+    hdlc_addr_init(&hdlc->DA);
+    hdlc_addr_init(&hdlc->SA);
     hdlc->fragment_bit = 0;
     hdlc->control.type = -1;
     hdlc->payload_offset = -1;
@@ -116,7 +117,27 @@ void HDLC_reset(HDLC *hdlc) {
     }
 }
 
-extern inline void HDLC_fini(HDLC *hdlc);
+void HDLC_fini(HDLC *hdlc) {
+    assert(hdlc);
+    assert(hdlc->nref == 1);
+    mbuf_fini(&hdlc->frame);
+    switch (hdlc->frag_role) {
+        case HDLC_FRAG_NONE:
+            break;
+        case HDLC_FRAG_HEAD: {
+            HDLC *p = STAILQ_FIRST(&hdlc->frag_head);
+            while (p) {
+                HDLC *q = STAILQ_NEXT(p, frag_ent);
+                HDLC_detach(p);
+                p = q;
+            }
+            break;
+        }
+        case HDLC_FRAG_PART:
+            break;
+    }
+}
+
 extern inline HDLC *HDLC_attach(HDLC *hdlc);
 extern inline void HDLC_detach(HDLC *hdlc);
 extern inline int HDLC_shared(HDLC *hdlc);
@@ -208,6 +229,11 @@ void HDLC_FRAMER_reset(HDLC_FRAMER *framer) {
     }
 }
 
+/* XXX: Сделать, чтобы чтение кадра не останавливалось на первой же ошибке,
+ * чтобы следующее чтение кадра попадало на границу передачи фреймов. Либо
+ * отдельную процедуру, которая будет искать конец проблемного фрейма и
+ * вычитывать (убирать) его хвост из входного потока.
+ */
 int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
     HDLC *hdlc;
 
@@ -285,12 +311,15 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
         } else if (state == HDLC_FrameFormat) {
             hdlc->DA.upper = (c >> 1);
-            hdlc->DA.lower = -1;
+            hdlc->DA.lower = 0;
+            hdlc->DA.ulen = 1;
             if (c & 1) {
-                /* однобайтовый формат DA */
+                /* однобайтовый формат DA (ulen=1, llen=0) */
+                hdlc->DA.llen = 0;
+                log("  [hdlc] Upper DA: [%u] %u", hdlc->DA.ulen, hdlc->DA.upper);
+                log("  [hdlc] Lower DA: [%u] %u (не используется)",
+                    hdlc->DA.llen, hdlc->DA.lower);
                 framer->state = HDLC_DA;
-                log("  [hdlc] Upper DA: %d", hdlc->DA.upper);
-                log("  [hdlc] Lower DA: <не используется>");
             } else {
                 /* многобайтовый DA */
                 framer->state = HDLC_DA_1;
@@ -298,15 +327,19 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
         } else if (state == HDLC_DA_1) {
             if (c & 1) {
-                /* двубайтовый формат upper+lower */
+                /* двубайтовый формат upper+lower (ulen=1, llen=1) */
                 hdlc->DA.lower = (c >> 1);
+                hdlc->DA.llen = 1;
+                log("  [hdlc] Upper DA: [%u] %u", hdlc->DA.ulen, hdlc->DA.upper);
+                log("  [hdlc] Lower DA: [%u] %u", hdlc->DA.llen, hdlc->DA.lower);
                 framer->state = HDLC_DA;
-                log("  [hdlc] Upper DA: %d", hdlc->DA.upper);
-                log("  [hdlc] Lower DA: %d", hdlc->DA.lower);
             } else {
+                /* четырёхбайтовый формат: второй байт Upper (ulen=2, llen=2) */
                 hdlc->DA.upper = ((hdlc->DA.upper << 7) | (c >> 1));
+                hdlc->DA.ulen = 2;
+                hdlc->DA.llen = 2;
+                log("  [hdlc] Upper DA: [%u] %u", hdlc->DA.ulen, hdlc->DA.upper);
                 framer->state = HDLC_DA_2;
-                log("  [hdlc] Upper DA: %d", hdlc->DA.upper);
             }
 
         } else if (state == HDLC_DA_2) {
@@ -323,17 +356,20 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
                     "четырех байтов (т.е. младший бит в четвертом байте не "
                     "должен быть 0).");
             hdlc->DA.lower = ((hdlc->DA.lower << 7) | (c >> 1));
+            log("  [hdlc] Lower DA: [%u] %u", hdlc->DA.llen, hdlc->DA.lower);
             framer->state = HDLC_DA;
-            log("  [hdlc] Lower DA: %d", hdlc->DA.lower);
 
         } else if (state == HDLC_DA) {
             hdlc->SA.upper = (c >> 1);
-            hdlc->SA.lower = -1;
+            hdlc->SA.lower = 0;
+            hdlc->SA.ulen = 1;
             if (c & 1) {
-                /* однобайтовый формат SA */
+                /* однобайтовый формат SA (ulen=1, llen=0) */
+                hdlc->SA.llen = 0;
+                log("  [hdlc] Upper SA: [%u] %u", hdlc->SA.ulen, hdlc->SA.upper);
+                log("  [hdlc] Lower SA: [%u] %u (не используется)",
+                    hdlc->SA.llen, hdlc->SA.lower);
                 framer->state = HDLC_SA;
-                log("  [hdlc] Upper SA: %d", hdlc->SA.upper);
-                log("  [hdlc] Lower SA: <не используется>");
             } else {
                 /* многобайтовый SA */
                 framer->state = HDLC_SA_1;
@@ -341,15 +377,19 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
         } else if (state == HDLC_SA_1) {
             if (c & 1) {
-                /* двубайтовый формат upper+lower */
+                /* двубайтовый формат upper+lower (ulen=1, llen=1) */
                 hdlc->SA.lower = (c >> 1);
+                hdlc->SA.llen = 1;
+                log("  [hdlc] Upper SA: [%u] %u", hdlc->SA.ulen, hdlc->SA.upper);
+                log("  [hdlc] Lower SA: [%u] %u", hdlc->SA.llen, hdlc->SA.lower);
                 framer->state = HDLC_SA;
-                log("  [hdlc] Upper SA: %d", hdlc->SA.upper);
-                log("  [hdlc] Lower SA: %d", hdlc->SA.lower);
             } else {
+                /* четырёхбайтовый формат: второй байт Upper (ulen=2, llen=2) */
                 hdlc->SA.upper = ((hdlc->SA.upper << 7) | (c >> 1));
+                hdlc->SA.ulen = 2;
+                hdlc->SA.llen = 2;
+                log("  [hdlc] Upper SA: [%u] %u", hdlc->SA.ulen, hdlc->SA.upper);
                 framer->state = HDLC_SA_2;
-                log("  [hdlc] Upper SA: %d", hdlc->SA.upper);
             }
 
         } else if (state == HDLC_SA_2) {
@@ -366,8 +406,8 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
                     "четырех байтов (т.е. младший бит в четвертом байте не "
                     "должен быть 0).");
             hdlc->SA.lower = ((hdlc->SA.lower << 7) | (c >> 1));
+            log("  [hdlc] Lower SA: [%u] %u", hdlc->SA.llen, hdlc->SA.lower);
             framer->state = HDLC_SA;
-            log("  [hdlc] Lower SA: %d", hdlc->SA.lower);
 
         } else if (state == HDLC_SA) {
             int pf = (c >> 4) & 1U;
@@ -481,13 +521,13 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
     /* [9.3]
      *
-     * В поле "Адрес источника" не должны использоваться адреса No-station
+     * *В поле "Адрес источника" не должны использоваться адреса No-station
      * и Broadcasting. Кадры и такими адресами считаются неправильными;
      *
      * Только кадры, передаваемые первичной станцией, могут содержать в поле
      * "Адрес назначения" адреса No-station и Broadcasting;
      *
-     * В информационных кадрах не должно быть широковещательных адресов;
+     * *В информационных кадрах не должно быть широковещательных адресов;
      *
      * В кадрах с адресом назначения No-station и Broadcasting бит P/F
      * должен быть сброшен в О, то есть данный кадр должен быть командой;
@@ -495,15 +535,24 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
      * Адрес Calling используется для организации инициативных сообщений о
      * событиях от вторичной станции к первичной.
      */
-    /* ... */
 
     int rc;
 
     if (framer->state == HDLC_Initial)
         rc = 0;
-    else if (framer->state == HDLC_Complete)
+    else if (framer->state == HDLC_Complete) {
+        if (!hdlc->SA.upper)
+            egoto2_set(E0, EBADMSG, "В поле 'Адрес источника' не должен "
+                "использоваться адрес No-station (0x00/0x0000)");
+        if (hdlc->control.type == HDLC_I)
+            if (hdlc_is_bcast_addr(hdlc->DA.ulen, hdlc->DA.upper) ||
+                    hdlc_is_bcast_addr(hdlc->DA.llen, hdlc->DA.lower) ||
+                    hdlc_is_bcast_addr(hdlc->SA.ulen, hdlc->SA.upper) ||
+                    hdlc_is_bcast_addr(hdlc->SA.llen, hdlc->SA.lower))
+                egoto2_set(E0, EBADMSG, "В информационных кадрах не должно "
+                    "быть широковещательных адресов");
         rc = 1;
-    else
+    } else
         panic("Unexpected state after parser loop.");
     return rc;
 
@@ -511,14 +560,221 @@ E0: return -1;
 }
 
 
-extern inline void          HDLC_SESS_init(HDLC_SESS *sess);
-extern inline void          HDLC_SESS_fini(HDLC_SESS *sess);
-extern inline HDLC_SESS *   HDLC_SESS_create();
+void HDLC_SESS_init(HDLC_SESS *sess) {
+    hdlc_addr_init(&sess->client);
+    hdlc_addr_init(&sess->server);
+    sess->nref = 1;
+    sess->flags = 0;
+    sess->vs = 0;
+    sess->vr = 0;
+    sess->hdlc = NULL;
+}
+
+void HDLC_SESS_fini(HDLC_SESS *sess) {
+    assert(sess);
+    assert(sess->nref == 1);
+    if (sess->hdlc)
+        HDLC_detach(sess->hdlc);
+}
+
+HDLC_SESS *   HDLC_SESS_create() {
+    HDLC_SESS *sess;
+
+    sess = malloc(sizeof *sess);
+    if (sess)
+        HDLC_SESS_init(sess);
+    else
+        elog2(errno, "malloc()");
+    return sess;
+}
+
 extern inline HDLC_SESS *   HDLC_SESS_attach(HDLC_SESS *sess);
 extern inline void          HDLC_SESS_detach(HDLC_SESS *sess);
 
 extern inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess);
 extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
+
+
+// Заголовок XID (ISO 8885 / ISO 13239)
+#define HDLC_XID_FORMAT_ID          0x81
+#define HDLC_XID_GROUP_ID           0x80
+
+// Теги параметров группы 0x80 (DLMS / СПОДЭС)
+enum hdlc_xid_tag {
+    HDLC_XID_TAG_MAX_INFO_TX = 0x05,    // Maximum information field length
+    HDLC_XID_TAG_MAX_INFO_RX = 0x06,    // Maximum information field length
+    HDLC_XID_TAG_WIN_SIZE_TX = 0x07,    // Window size
+    HDLC_XID_TAG_WIN_SIZE_RX = 0x08     // Window size
+};
+static char const *HDLC_XID_strtag(enum hdlc_xid_tag tag) {
+    char const *s = NULL;
+    switch (tag) {
+        CASENTRY(s, HDLC_XID_TAG_MAX_INFO_TX)
+        CASENTRY(s, HDLC_XID_TAG_MAX_INFO_RX)
+        CASENTRY(s, HDLC_XID_TAG_WIN_SIZE_TX)
+        CASENTRY(s, HDLC_XID_TAG_WIN_SIZE_RX)
+        default:
+            elog("Unknown HDLC SNRM XID TAG: 0x%02x", tag);
+    }
+    return s;
+}
+
+extern inline int p_getc(uint8_t const **p, size_t *len);
+
+HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *payload, size_t payload_len) {
+    uint8_t const *p;
+    size_t xlen, hdr_len;
+    enum { sInitial, sTag, sLen, sData_, sComplete } st;
+    int skip_mode;
+    uint8_t tag, len, n;
+    long val;
+
+    assert(xid_params);
+    assert(payload);
+    xid_params->max_info_tx = 128;
+    xid_params->max_info_rx = 128;
+    xid_params->win_size_tx = 1;
+    xid_params->win_size_rx = 1;
+    if (!payload_len)
+        return xid_params;
+    if (payload_len < 3)
+        eret2_set(NULL, EBADMSG, "Insufficient SNRM payload to parse XID.");
+    p = payload;
+    if (p[0] != HDLC_XID_FORMAT_ID || p[1] != HDLC_XID_GROUP_ID)
+        eret2_set(NULL, EBADMSG, "Параметры должны начинаться с байтов "
+            "0x%02x, 0x%02x, но получены 0x%00x, 0x%00x",
+            HDLC_XID_FORMAT_ID, HDLC_XID_GROUP_ID, p[0], p[1]);
+    if (p[2] == 0xff) {
+        log("WARNING: Длина параметров должна бы быть закодирована одним "
+            "байтом.");
+        if (payload_len < 5)
+            eret2_set(NULL, EBADMSG, "Недостаточно данных для двубайтового "
+                "кодирования длины параметров.");
+        xlen = ((uint16_t)p[3] << 8) | p[4];
+        hdr_len = 5;
+    } else {
+        xlen = p[2];
+        hdr_len = 3;
+    }
+    if (hdr_len + xlen > payload_len)
+        eret2_set(NULL, EBADMSG, "Заявленная длина XID (%zu) превышает "
+            "размер пакета (%zu).", hdr_len + xlen, payload_len);
+    p += hdr_len;
+    st = sInitial;
+    skip_mode = 0;
+    while (1) {
+        int c = p_getc(&p, &xlen);
+        if (c < 0) {
+            if (st != sInitial)
+                eret2_set(NULL, EBADMSG, "Неожиданный конец блока XID внутри параметра.");
+            break;
+        }
+        c &= 0xff;
+        if (st == sInitial) {
+            if (c != HDLC_XID_TAG_MAX_INFO_TX &&
+                    c != HDLC_XID_TAG_MAX_INFO_RX &&
+                    c != HDLC_XID_TAG_WIN_SIZE_TX &&
+                    c != HDLC_XID_TAG_WIN_SIZE_RX)
+            {
+                skip_mode = 1;
+                log("WARNING: Unknown xid tag: 0x%02x", c);
+            }
+            tag = c;
+            st = sTag;
+            continue;
+        } else if (st == sTag) {
+            len = n = c;
+            if (tag == HDLC_XID_TAG_MAX_INFO_TX || tag == HDLC_XID_TAG_MAX_INFO_RX) {
+                if (len < 1 || len > 2) {
+                    log("Для %s (0x%02x) длина должна быть 1 или 2, но "
+                        "получено %u.", HDLC_XID_strtag(tag), tag, len);
+                    skip_mode = 1;
+                }
+            } else if (tag == HDLC_XID_TAG_WIN_SIZE_TX || tag == HDLC_XID_TAG_WIN_SIZE_RX) {
+                if (len < 1 || len > 4) {
+                    log("Для %s (0x%02x) длина должна быть от 1 до 4, но "
+                        "получено %u.", HDLC_XID_strtag(tag), tag, len);
+                    skip_mode = 1;
+                }
+            }
+            st = sLen;
+            if (n)
+                continue;
+            st = sComplete;
+        } else if (st == sLen) {
+            if (!skip_mode)
+                val = c;
+            if (--n) {
+                st = sData_;
+                continue;
+            }
+            st = sComplete;
+        } else if (st == sData_) {
+            if (!skip_mode)
+                val = (val << 8) | c;
+            if (--n) {
+                st = sData_;
+                continue;
+            }
+            st = sComplete;
+        }
+        assert(st == sComplete);
+        if (!skip_mode) {
+            if (tag == HDLC_XID_TAG_MAX_INFO_TX) {
+                if (len) {
+                    if (val < 128) {
+                        elog("Размер %s - %ld (не может быть меньше 128).", HDLC_XID_strtag(tag), val);
+                        val = 128;
+                    } else if (val > 2030) {
+                        elog("Размер %s - %ld (не может быть больше 2030).", HDLC_XID_strtag(tag), val);
+                        val = 2030;
+                    }
+                    xid_params->max_info_tx = val;
+                }
+            } else if (tag == HDLC_XID_TAG_MAX_INFO_RX) {
+                if (len) {
+                    if (val < 128) {
+                        elog("Размер %s - %ld (не может быть меньше 128).", HDLC_XID_strtag(tag), val);
+                        val = 128;
+                    } else if (val > 2030) {
+                        elog("Размер %s - %ld (не может быть больше 2030).", HDLC_XID_strtag(tag), val);
+                        val = 2030;
+                    }
+                    xid_params->max_info_rx = val;
+                }
+            } else if (tag == HDLC_XID_TAG_WIN_SIZE_TX) {
+                if (len) {
+                    if (val < 1) {
+                        elog("Размер %s - %ld (не может быть меньше 1).", HDLC_XID_strtag(tag), val);
+                        val = 1;
+                    } else if (val > 7) {
+                        elog("Размер %s - %ld (не может быть больше 7).", HDLC_XID_strtag(tag), val);
+                        val = 7;
+                    }
+                    xid_params->win_size_tx = val;
+                }
+            } else if (tag == HDLC_XID_TAG_WIN_SIZE_RX) {
+                if (len) {
+                    if (val < 1) {
+                        elog("Размер %s - %ld (не может быть меньше 1).", HDLC_XID_strtag(tag), val);
+                        val = 1;
+                    } else if (val > 7) {
+                        elog("Размер %s - %ld (не может быть больше 7).", HDLC_XID_strtag(tag), val);
+                        val = 7;
+                    }
+                    xid_params->win_size_rx = val;
+                }
+            }
+        }
+        st = sInitial;
+        skip_mode = 0;
+    }
+    return xid_params;
+}
+
+
+
+
 
 extern inline void          HDLC_MUX_init(HDLC_MUX *mux);
 extern inline void          HDLC_MUX_fini(HDLC_MUX *mux);

@@ -82,14 +82,33 @@ union hdlc_control {
 
 
 typedef struct hdlc_addr {
-    int16_t upper;  /* 7 или 14 бит */
-    int16_t lower;  /* 7 или 14 бит */
+    uint16_t upper;         /* 7 или 14 бит */
+    uint16_t lower;         /* 7 или 14 бит */
+    unsigned int ulen :4;   /* 1 или 2 байта */
+    unsigned int llen :4;   /* 0, 1 или 2 байта */
 } hdlc_addr_t;
 
-static inline int hdlc_addr_eq(hdlc_addr_t a, hdlc_addr_t b) {
-    return (a.upper == b.upper) && (a.lower == b.lower);
+#define HDLC_ADDR_INITIALIZER(addr) \
+    {.upper = 0, .lower = 0, .ulen = 0, .llen = 0}
+
+#define HDLC_ADDR_1B(u) \
+    ((hdlc_addr_t){.upper = (u), .lower = 0,   .ulen = 1, .llen = 0})
+#define HDLC_ADDR_2B(u, l) \
+    ((hdlc_addr_t){.upper = (u), .lower = (l), .ulen = 1, .llen = 1})
+#define HDLC_ADDR_4B(u, l) \
+    ((hdlc_addr_t){.upper = (u), .lower = (l), .ulen = 2, .llen = 2})
+
+static inline void hdlc_addr_init(hdlc_addr_t *ha) {
+    ha->upper = ha->lower = ha->ulen = ha->llen = 0;
 }
 
+static inline int hdlc_is_bcast_addr(int len, uint16_t a) {
+    return (len == 1 && a == 0x7F) || (len == 2 && a == 0x3FFF);
+}
+static inline int hdlc_addr_eq(hdlc_addr_t a, hdlc_addr_t b) {
+    return a.ulen == b.ulen && a.upper == b.upper &&
+        a.llen == b.llen && a.lower == b.lower;
+}
 
 enum hdlc_frag_role {
     HDLC_FRAG_NONE, /* обычный hdlc, не входит в цепочку фрагментов */
@@ -118,10 +137,10 @@ typedef struct hdlc {
 
 #define HDLC_INITIALIZER(hdlc)  { \
         .nref = 1, \
-        .mbuf_frame = MBUF_INITIALIZER(hdlc.mbuf_frame), \
+        .mbuf_frame = MBUF_INITIALIZER((hdlc).mbuf_frame), \
         .length = 0, \
-        .DA = { .upper = -1, .lower = -1 }, \
-        .SA = { .upper = -1, .lower = -1 }, \
+        .DA = HDLC_ADDR_INITIALIZER((hdlc).DA), \
+        .SA = HDLC_ADDR_INITIALIZER((hdlc).SA), \
         .fragment_bit = 0, \
         .control = { .type = -1 }, \
         .payload_offset = -1, \
@@ -135,31 +154,7 @@ typedef struct hdlc {
     }
 
 void        HDLC_init(HDLC *hdlc);
-
-inline
-void HDLC_detach(HDLC *hdlc);
-
-inline
-void        HDLC_fini(HDLC *hdlc) {
-    assert(hdlc);
-    assert(hdlc->nref == 1);
-    mbuf_fini(&hdlc->frame);
-    switch (hdlc->frag_role) {
-        case HDLC_FRAG_NONE:
-            break;
-        case HDLC_FRAG_HEAD: {
-            HDLC *p = STAILQ_FIRST(&hdlc->frag_head);
-            while (p) {
-                HDLC *q = STAILQ_NEXT(p, frag_ent);
-                HDLC_detach(p);
-                p = q;
-            }
-            break;
-        }
-        case HDLC_FRAG_PART:
-            break;
-    }
-}
+void        HDLC_fini(HDLC *hdlc);
 
 inline
 HDLC *      HDLC_attach(HDLC *hdlc) {
@@ -298,35 +293,9 @@ typedef struct hdlc_sess {
     HDLC *hdlc;
 } HDLC_SESS;
 
-inline void HDLC_SESS_init(HDLC_SESS *sess) {
-    sess->client.upper = -1;
-    sess->client.lower = -1;
-    sess->server.upper = -1;
-    sess->server.lower = -1;
-    sess->nref = 1;
-    sess->flags = 0;
-    sess->vs = 0;
-    sess->vr = 0;
-    sess->hdlc = NULL;
-}
-
-inline void HDLC_SESS_fini(HDLC_SESS *sess) {
-    assert(sess);
-    assert(sess->nref == 1);
-    if (sess->hdlc)
-        HDLC_detach(sess->hdlc);
-}
-
-inline HDLC_SESS *HDLC_SESS_create() {
-    HDLC_SESS *sess;
-
-    sess = malloc(sizeof *sess);
-    if (sess)
-        HDLC_SESS_init(sess);
-    else
-        elog2(errno, "malloc()");
-    return sess;
-}
+void HDLC_SESS_init(HDLC_SESS *sess);
+void HDLC_SESS_fini(HDLC_SESS *sess);
+HDLC_SESS *HDLC_SESS_create();
 
 inline HDLC_SESS *HDLC_SESS_attach(HDLC_SESS *sess) {
     assert(sess);
@@ -361,24 +330,7 @@ inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]) {
 
 
 
-// Заголовок XID (ISO 8885 / ISO 13239)
-#define HDLC_XID_FORMAT_ID          0x81
-#define HDLC_XID_GROUP_ID           0x80
-
-// Теги параметров группы 0x80 (DLMS / СПОДЭС)
-#define HDLC_XID_TAG_MAX_INFO_TX    0x05  // Maximum information field length - transmit
-#define HDLC_XID_TAG_MAX_INFO_RX    0x06  // Maximum information field length - receive
-#define HDLC_XID_TAG_WIN_SIZE_TX    0x07  // Window size - transmit
-#define HDLC_XID_TAG_WIN_SIZE_RX    0x08  // Window size - receive
-
-typedef struct hdlc_xid_params {
-    uint16_t max_info_tx;
-    uint16_t max_info_rx;
-    uint8_t win_size_tx;
-    uint8_t win_size_rx;
-} HDLC_XID_PARAMS;
-
-inline int p_getc(uint8_t **p, size_t *len) {
+inline int p_getc(uint8_t const **p, size_t *len) {
     int c = -1;
     if (*len) {
         c = *((*p)++);
@@ -387,69 +339,16 @@ inline int p_getc(uint8_t **p, size_t *len) {
     return c;
 }
 
-HDLC_XID_PARAMS *DHLC_U_SNRM_parse_xid_params(HDLC_XID_PARAMS *xid_params, void *payload, size_t payload_len) {
-    uint8_t *p;
-    size_t xlen;
 
-    if (!payload_len) {
-        xid_params->max_info_tx = 128;
-        xid_params->max_info_rx = 128;
-        xid_params->win_size_tx = 1;
-        xid_params->win_size_rx = 1;
-        return 0;
-    }
-    if (payload_len < 3)
-        egoto2_set(E0, EBADMSG, "Insufficient SNRM payload to parse XID.");
-    p = payload;
-    if (p[0] != HDLC_XID_FORMAT_ID || p[1] != HDLC_XID_GROUP_ID)
-        egoto2_set(E0, EBADMSG, "Параметры должны начинаться с байтов "
-            "0x%02x, 0x%02x, но получены 0x%00x, 0x%00x",
-            HDLC_XID_FORMAT_ID, HDLC_XID_GROUP_ID, p[0], p[1]);
-    if (p[2] == 0xff) {
-        log("WARNING: Длина параметров должна бы быть закодирована одним "
-            "байтом.");
-        if (plen < 5)
-            egoto2_set(E0, EBADMSG, "Недостаточно данных для двубайтового "
-                "кодирования длины параметров.");
-        xlen = ((uint16_t)p[3] << 8) | p[4];
-        p += 5;
-    } else {
-        xlen = p[2];
-        p += 3;
-    }
-    enum {
-        sInitial,
-        sTag,
-        sLen,_
-    } st;
-    while (1) {
-        int c = p_getc(&p, &xlen);
-        if (c < 0)
-            break;
-        c &= 0xff;
-        if (st == sInitial) {
-            if (c != HDLC_XID_TAG_MAX_INFO_TX &&
-                c != HDLC_XID_TAG_MAX_INFO_RX &&
-                c != HDLC_XID_TAG_WIN_SIZE_TX &&
-                c != HDLC_XID_TAG_WIN_SIZE_RX)
-            {
-                log("WARNING: Unknown xid tag: 0x%02x", c);
-                continue;
-            }
-            tag = c;
-            st = sLen;
-        } else if (st == sTag) {
-            tag_len = c;
-            if (:wq)
-            st = sLen;
-        } else if (st == sLen) {
-            if (!tag_len)
-                
-        }
-    }
-}
+typedef struct hdlc_xid_params {
+    uint16_t max_info_tx;
+    uint16_t max_info_rx;
+    uint8_t win_size_tx;
+    uint8_t win_size_rx;
+} HDLC_XID_PARAMS;
 
-
+HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
+    void const *payload, size_t payload_len);
 
 
 
@@ -458,8 +357,8 @@ HDLC_XID_PARAMS *DHLC_U_SNRM_parse_xid_params(HDLC_XID_PARAMS *xid_params, void 
 #define HDLC_MUX_HASH_SIZE  (1 << HDLC_MUX_HASH_BITS)
 
 inline size_t hdlc_mux_hash_index(hdlc_addr_t a, hdlc_addr_t b) {
-    uint32_t ka = ((uint32_t)(uint16_t)a.upper << 16) | (uint16_t)a.lower;
-    uint32_t kb = ((uint32_t)(uint16_t)b.upper << 16) | (uint16_t)b.lower;
+    uint32_t ka = ((uint32_t)a.upper << 16) | a.lower;
+    uint32_t kb = ((uint32_t)b.upper << 16) | b.lower;
     if (ka > kb) {
         uint32_t tmp = ka;
         ka = kb;
