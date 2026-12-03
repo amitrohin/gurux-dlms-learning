@@ -117,4 +117,6 @@ inline void fmemopen_ex_reset(struct fmemctl *ctl) {
 
 FILE *dup_fp(FILE *fp, char const *mode);
 
+#define DUMP_LVL_SHIFT  4
+
 #endif

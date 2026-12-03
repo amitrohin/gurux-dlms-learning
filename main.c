@@ -266,9 +266,11 @@ int main(int argc, char *argv[]) {
 
     static IO io[1];
     static HDLC_FRAMER framer[1];
+    static HDLC_MUX mux[1];
 
     IO_init(io, dup(STDIN_FILENO));
     HDLC_FRAMER_init(framer);
+    HDLC_MUX_init(mux);
 
     while (1) {
         int rc = HDLC_FRAMER_update(framer, io);
@@ -278,10 +280,16 @@ int main(int argc, char *argv[]) {
             break;
         if (rc == 1) {
             HDLC_AUTOPTR(hdlc);
+            HDLC_SESS_AUTOPTR(sess);
 
             hdlc = HDLC_FRAMER_get_hdlc(framer);
             assert(hdlc);
             /* HDLC_dump_frame(hdlc); */
+
+            fprintf(stdout, "[1] hdlc = ");
+            HDLC_dump(hdlc, stdout, 0);
+            fprintf(stdout, "\n");
+
             HDLC_FRAMER_reset(framer);
 
             if (hdlc->control.type == HDLC_U && hdlc->control.u.cmd == HDLC_U_SNRM) {
@@ -300,82 +308,114 @@ int main(int argc, char *argv[]) {
                         , xid_params->win_size_rx
                     );
                 }
+            } else if (hdlc->control.type == HDLC_U && hdlc->control.u.cmd == HDLC_U_UA) {
+                HDLC_XID_PARAMS xid_params[1];
+                if (HDLC_XID_PARAMS_parse(xid_params, hdlc->frame.buf +
+                        hdlc->payload_offset, hdlc->payload_len))
+                {
+                    printf(
+                        "hdlc.u.snrm.xid.max_info_tx: %u\n"
+                        "hdlc.u.snrm.xid.max_info_rx: %u\n"
+                        "hdlc.u.snrm.xid.win_size_tx: %u\n"
+                        "hdlc.u.snrm.xid.win_size_rx: %u\n"
+                        , xid_params->max_info_tx
+                        , xid_params->max_info_rx
+                        , xid_params->win_size_tx
+                        , xid_params->win_size_rx
+                    );
+                }
+            } else if (hdlc->control.type == HDLC_I) {
+                ;
             }
                     
-
-#if 0
-            sess = HDLC_MUX_get_sess(hdlc_mux, hdlc->DA, hdlc->SA);
+            sess = HDLC_MUX_get_sess(mux, hdlc->DA, hdlc->SA);
             if (!sess) {
                 int16_t llc_dsap, llc_ssap, llc_control;
-                hdlc_addr_t client, server;
+                hdlc_addr_t client = HDLC_ADDR_INITIALIZER(client),
+                    server = HDLC_ADDR_INITIALIZER(server);
 
-                client.upper = -1;
-                client.lower = -1;
-                server.upper = -1;
-                server.lower = -1;
-
-                /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
-                 *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
-                 *    последующих сегментах той же цепочки LLC-заголовка уже нет.
-                 * 2. S-frame: LLC-заголовка нет никогда (у этих кадров вообще
-                 *    отсутствует информационное поле).
-                 * 3. U-frame: LLC-заголовок есть только в кадрах типа UI
-                 *    (Unnumbered Information, байт Control = 0x03 или 0x13 с
-                 *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
-                 *    DM, FRMR) LLC-заголовка нет.
-                 */
-                uint8_t *p = hdlc->frame.buf + hdlc->payload_offset;
-                if (hdlc->control.type == HDLC_I) {
-                    if (hdlc->payload_len < 3)
-                        /* [!] это маленький пакет по которому я не могу
-                         * построить сессию, т.к. не понимаю кто клиент,
-                         * а кто сервер.
-                         */
-                        continue;
-                    /* DSAP - Destination Link Service Access Point */
-                    llc_dsap = -1;
-                    if (p[0] != 0xe6) {
-                        elog("Недопустимое значение "
-                            "Destination LSAP: 0x%02x (Должно всегда быть "
-                            "0xe6).", p[0]);
-                        continue;
-                    }
-                    llc_dsap = p[0];
-
-                    /* SSAP - Source Link Service Access Point */
-                    /* 0xe6 - request, 0xe7 - response */
-                    llc_ssap = -1;
-                    if (p[1] == 0e6) {
-                        hdlc->llc_ssap = p[1];
-                        client = hdlc->SA;
-                        server = hdlc->DA;
-                    } else if (p[1] == 0xe7) {
-                        hdlc->llc_ssap = p[1];
-                        client = hdlc->DA;
-                        server = hdlc->SA;
-                    } else
-                        continue;
-
-                    llc_control = -1;
-                    if (p[2] != 0)
-                        egoto2_set("LLC Quality/Control байт всегда должен "
-                            "быть 0, но получен 0x%02x.", p[2]);
-                    llc_control = p[2];
-
-                    hdlc->llc_dsap = llc_dsap;
-                    hdlc->llc_ssap = llc_ssap;
-                    hdlc->llc_control = llc_control;
-                } if (hdlc->control.type == HDLC_S) {
-                    /* RR и RNR могут использоваться обоими сторонами, новую
-                     * сессию на их основе не создать.
+                if (hdlc->DA.ulen > 0 && hdlc->DA.llen > 0) {
+                    server = hdlc->DA;
+                    client = hdlc->SA;
+                } else if (hdlc->SA.ulen > 0 && hdlc->SA.llen > 0) {
+                    server = hdlc->SA;
+                    client = hdlc->DA;
+                } else {
+                    /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
+                     *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
+                     *    последующих сегментах той же цепочки LLC-заголовка уже нет.
+                     * 2. S-frame: LLC-заголовка нет никогда (у этих кадров вообще
+                     *    отсутствует информационное поле).
+                     * 3. U-frame: LLC-заголовок есть только в кадрах типа UI
+                     *    (Unnumbered Information, байт Control = 0x03 или 0x13 с
+                     *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
+                     *    DM, FRMR) LLC-заголовка нет.
                      */
-                    continue;
-                } else if (HDLC_U)
-                        if (hdlc->control.u.cmd == HDLC_U_UI)
-                            expect_llc = 1;
-                        break;
-                
+                    uint8_t *p = hdlc->frame.buf + hdlc->payload_offset;
+                    if (hdlc->control.type == HDLC_I) {
+                        if (hdlc->payload_len < 3)
+                            /* [!] маленький пакет по которому нельзя построить
+                             * сессию, т.к. не понятно кто клиент, а кто сервер.
+                             */
+                            continue;
+                        /* DSAP - Destination Link Service Access Point */
+                        llc_dsap = -1;
+                        if (p[0] != 0xe6) {
+                            elog("Недопустимое значение "
+                                "Destination LSAP: 0x%02x (Должно всегда быть "
+                                "0xe6).", p[0]);
+                            continue;
+                        }
+                        llc_dsap = p[0];
 
+                        /* SSAP - Source Link Service Access Point */
+                        /* 0xe6 - request, 0xe7 - response */
+                        llc_ssap = -1;
+                        if (p[1] == 0xe6) {
+                            hdlc->llc_ssap = p[1];
+                            client = hdlc->SA;
+                            server = hdlc->DA;
+                        } else if (p[1] == 0xe7) {
+                            hdlc->llc_ssap = p[1];
+                            client = hdlc->DA;
+                            server = hdlc->SA;
+                        } else
+                            continue;
+
+                        llc_control = -1;
+                        if (p[2] != 0) {
+                            elog("LLC Quality/Control байт всегда должен "
+                                "быть 0, но получен 0x%02x.", p[2]);
+                            continue;
+                        }
+                        llc_control = p[2];
+
+                        hdlc->llc_dsap = llc_dsap;
+                        hdlc->llc_ssap = llc_ssap;
+                        hdlc->llc_control = llc_control;
+                    } else if (hdlc->control.type == HDLC_U) {
+                        switch (hdlc->control.u.cmd) {
+                            case HDLC_U_SNRM:   // Set Normal Response Mode
+                            case HDLC_U_DISC:   // Disconnect
+                            case HDLC_U_SIM:    // Set Initialization Mode (редко)
+                                client = hdlc->SA;
+                                server = hdlc->DA;
+                                break;
+                            case HDLC_U_UA:     // Unnumbered Acknowledge
+                            case HDLC_U_DM:     // Disconnected Mode
+                            case HDLC_U_FRMR:   // Frame Reject
+                            case HDLC_U_RD:     // Request Disconnect
+                            case HDLC_U_RIM:    // Request Initialization Mode
+                                client = hdlc->DA;
+                                server = hdlc->SA;
+                                break;
+                            default:
+                                continue;
+                        }
+                    }
+                }
+
+#if 0
                 sess = HDLC_SESS_create();
                 if (!sess)
                     egoto2(E1, errno, "HDLC_SESS_create() failed.");
@@ -427,8 +467,13 @@ int main(int argc, char *argv[]) {
 
                 /* XXX */
                 DHLC_MUX_set(hdlc_mux, sess);
-            }
 #endif
+            }
+
+            fprintf(stdout, "[2] hdlc = ");
+            HDLC_dump(hdlc, stdout, 0);
+            fprintf(stdout, "\n");
+
 
 #if 0
             int rc = HDLC_SESS_update(sess, hdlc);
@@ -442,13 +487,13 @@ int main(int argc, char *argv[]) {
         }
     }
     HDLC_FRAMER_fini(framer);
-    // HDLC_MUX_fini(hdlc_mux);
+    HDLC_MUX_fini(mux);
     IO_fini(io);
     return 0;
 
 E0: 
     HDLC_FRAMER_fini(framer);
-    // HDLC_MUX_fini(hdlc_mux);
+    HDLC_MUX_fini(mux);
     IO_fini(io);
 
 #ifndef XXX

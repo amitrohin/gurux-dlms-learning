@@ -6,6 +6,7 @@ SRCS.spodes += main.c
 SRCS.spodes += foo.c
 SRCS.spodes += mbuf.c
 SRCS.spodes += crc.c
+SRCS.spodes += ber.c
 SRCS.spodes += hdlc.c
 SRCS.spodes += io.c
 

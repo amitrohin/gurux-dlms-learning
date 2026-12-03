@@ -1,5 +1,7 @@
 // vi: ts=4:sts=4:sw=4:et:noai:nosi:nu:syn=off
 
+#include <inttypes.h>
+
 #include "foo.h"
 #include "mbuf.h"
 
@@ -50,7 +52,7 @@ int mbuf_resize(struct mbuf *mb, size_t size) {
 
 extern inline int mbuf_reserve(struct mbuf *mb, size_t size);
 extern inline void mbuf_reset(struct mbuf *mb);
-extern inline size_t mbuf_len(struct mbuf *mb);
+extern inline size_t mbuf_len(struct mbuf const *mb);
 
 int mbuf_addc(struct mbuf *mb, int c) {
     if (mb->len == mb->cap) {
@@ -70,4 +72,23 @@ int mbuf_add(struct mbuf *mb, void const *buf, size_t n) {
     memcpy(mb->buf + mb->len, buf, n);
     mb->len = len;
     return 0;
+}
+
+void mbuf_dump(struct mbuf const *mb, FILE *fp, int lvl) {
+    fprintf(
+        fp,
+        "(struct mbuf) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*snref = (int) %d,\n"
+        "%*scap = (size_t) %zu,\n"
+        "%*slen = (size_t) %zu,\n"
+        "%*sbuf = (uint8_t *) 0x%0*" PRIxPTR ",\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)mb
+        , (lvl+1) * DUMP_LVL_SHIFT, "", mb->nref
+        , (lvl+1) * DUMP_LVL_SHIFT, "", mb->cap
+        , (lvl+1) * DUMP_LVL_SHIFT, "", mb->len
+        , (lvl+1) * DUMP_LVL_SHIFT, "", (int)(2 * sizeof(void *)), (uintptr_t)mb->buf
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+
 }

@@ -49,7 +49,7 @@ inline int      mbuf_reserve(struct mbuf *mb, size_t size) {
     return size > mb->cap ? mbuf_resize(mb, size) : 0;
 }
 
-inline size_t   mbuf_len(struct mbuf *mb) {
+inline size_t   mbuf_len(struct mbuf const *mb) {
     return mb->len;
 }
 
@@ -59,5 +59,7 @@ inline void     mbuf_reset(struct mbuf *mb) {
 
 int             mbuf_addc(struct mbuf *mb, int c);
 int             mbuf_add(struct mbuf *mb, void const *buf, size_t n);
+
+void            mbuf_dump(struct mbuf const *mb, FILE *fp, int lvl);
 
 #endif

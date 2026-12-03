@@ -65,6 +65,18 @@ static char const *HDLC_U_strcmd(enum hdlc_u_cmd cmd) {
     return s;
 }
 
+static char const *HDLC_strfragrole(enum hdlc_frag_role role) {
+    char const *s = NULL;
+    switch (role) {
+        CASENTRY(s, HDLC_FRAG_NONE)
+        CASENTRY(s, HDLC_FRAG_HEAD)
+        CASENTRY(s, HDLC_FRAG_PART)
+        default:
+            elog("Unknown HDLC frame frag_role: %d", role);
+    }
+    return s;
+}
+
 void HDLC_init(HDLC *hdlc) {
     hdlc->nref = 1;
     mbuf_init(&hdlc->frame);
@@ -264,7 +276,6 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
         /* framer->state - это состояние чтения пакета, на который указывает hdlc */
         enum hdlc_framer_state state = framer->state;
         int c = IO_getc(io);
-        log("0x%02x", c);
         if (c < 0) {
             if (!errno) {   /* [!] EOF определяется по errno 0. */
                 if (state == HDLC_Initial)
@@ -279,6 +290,7 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
             }
         }
         c &= 0xff;
+        log("0x%02x", c);
 
         if (!mbuf_len(&hdlc->frame)) {
             if (mbuf_resize(&hdlc->frame, 128))
@@ -564,9 +576,9 @@ void HDLC_SESS_init(HDLC_SESS *sess) {
     hdlc_addr_init(&sess->client);
     hdlc_addr_init(&sess->server);
     sess->nref = 1;
-    sess->flags = 0;
     sess->vs = 0;
     sess->vr = 0;
+    sess->sniffer = 0;
     sess->hdlc = NULL;
 }
 
@@ -593,6 +605,30 @@ extern inline void          HDLC_SESS_detach(HDLC_SESS *sess);
 
 extern inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess);
 extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
+
+void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl) {
+#if 0
+    fprintf(fp,
+        "%#p = (HDLC_SESS *) {\n"
+        "    client = (hdlc_addr_t) {\n"
+        "        upper = (uint16_t) %u,\n"
+        "        lower = (uint16_t) %u,\n"
+        "        ulen = (uint8_t :4) %u,\n"
+        "        llen = (uint8_t :4) %u,\n"
+        "    },\n"
+        "    server = (hdlc_addr_t) {\n"
+        "        upper = (uint16_t) %u,\n"
+        "        lower = (uint16_t) %u,\n"
+        "        ulen = (uint8_t :4) %u,\n"
+        "        llen = (uint8_t :4) %u,\n"
+        "    },\n"
+        "    nref = (int) %d,\n"
+        "    flags = (unsigned int) %d,\n"
+        "}"
+        ,
+    );
+#endif
+}
 
 
 // Заголовок XID (ISO 8885 / ISO 13239)
@@ -781,3 +817,159 @@ extern inline void          HDLC_MUX_fini(HDLC_MUX *mux);
 extern inline size_t        hdlc_mux_hash_index(hdlc_addr_t a, hdlc_addr_t b);
 extern inline HDLC_SESS *   HDLC_MUX_get_sess(HDLC_MUX *mux, hdlc_addr_t a, hdlc_addr_t b);
 extern inline void          HDLC_MUX_set_sess(HDLC_MUX *mux, HDLC_SESS *sess);
+
+
+
+void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(hdlc_addr_t) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*supper = (uint16_t) %u,\n"
+        "%*slower = (uint16_t) %u,\n"
+        "%*sulen = (uint8_t) %u,\n"
+        "%*sllen = (uint8_t) %u,\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)&a
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a.upper
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a.lower
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a.ulen
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a.llen
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+
+void hdlc_control_i_dump(struct hdlc_control_i const *ci, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(struct hdlc_control_i) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*stype = (enum hdlc_type) %s(%d),\n"
+        "%*sns = (uint8_t) %d,\n"
+        "%*snr = (uint8_t) %d,\n"
+        "%*spf = (uint8_t) %d,\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)ci
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_strtype(ci->type), ci->type
+        , (lvl+1) * DUMP_LVL_SHIFT, "", ci->ns
+        , (lvl+1) * DUMP_LVL_SHIFT, "", ci->nr
+        , (lvl+1) * DUMP_LVL_SHIFT, "", ci->pf
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+
+void hdlc_control_s_dump(struct hdlc_control_s const *cs, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(struct hdlc_control_s) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*stype = (enum hdlc_type) %s(%d),\n"
+        "%*scmd = (enum hdlc_s_cmd) %s(%d),\n"
+        "%*snr = (uint8_t) %d,\n"
+        "%*spf = (uint8_t) %d,\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)cs
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_strtype(cs->type), cs->type
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_S_strcmd(cs->cmd), cs->cmd
+        , (lvl+1) * DUMP_LVL_SHIFT, "", cs->nr
+        , (lvl+1) * DUMP_LVL_SHIFT, "", cs->pf
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+
+void hdlc_control_u_dump(struct hdlc_control_u const *cu, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(struct hdlc_control_u) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*stype = (enum hdlc_type) %s(%d),\n"
+        "%*scmd = (enum hdlc_u_cmd) %s(%d),\n"
+        "%*spf = (uint8_t) %d,\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)cu
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_strtype(cu->type), cu->type
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_U_strcmd(cu->cmd), cu->cmd
+        , (lvl+1) * DUMP_LVL_SHIFT, "", cu->pf
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+
+void hdlc_control_dump(union hdlc_control const *control, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(union hdlc_control) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*stype = (enum hdlc_type) %s(%d)"
+        , (int)(2 * sizeof(void *)), (uintptr_t)control
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_strtype(control->type), control->type
+    );
+    switch (control->type) {
+        case HDLC_I:
+            fprintf(fp, ",\n"
+                "%*si = "
+                , (lvl+1) * DUMP_LVL_SHIFT, ""
+            );
+            hdlc_control_i_dump(&control->i, fp, lvl+1);
+            break;
+        case HDLC_S:
+            fprintf(fp, ",\n"
+                "%*ss = "
+                , (lvl+1) * DUMP_LVL_SHIFT, ""
+            );
+            hdlc_control_s_dump(&control->s, fp, lvl+1);
+            break;
+        case HDLC_U:
+            fprintf(fp, ",\n"
+                "%*su = "
+                , (lvl+1) * DUMP_LVL_SHIFT, ""
+            );
+            hdlc_control_u_dump(&control->u, fp, lvl+1);
+            break;
+        default:
+            ;
+    }
+    fprintf(fp, ",\n"
+        "%*s}"
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+
+void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(HDLC) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*snref = (int) %d,\n"
+        "%*sframe = "
+        , (int)(2 * sizeof(void *)), (uintptr_t)hdlc
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->nref
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    mbuf_dump(&hdlc->frame, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*slength = (int16_t) %u, /* 11 bits */\n"
+        "%*sDA = "
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->length
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    hdlc_addr_dump(hdlc->DA, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*sSA = "
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    hdlc_addr_dump(hdlc->SA, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*sfragment_bit = (uint8_t) %u, /* 1 bit */\n"
+        "%*scontrol = "
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->fragment_bit
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    hdlc_control_dump(&hdlc->control, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*spayload_offset = (int16_t) %d,\n"
+        "%*spayload_len = (int16_t) %d,\n"
+        "%*sllc_dsap = (int16_t) %d,\n"
+        "%*sllc_ssap = (int16_t) %d,\n"
+        "%*sllc_control = (int16_t) %d,\n"
+        "%*sfrag_role = (enum hdlc_frag_role) %s (%d),\n"
+        "%*s...\n"
+        "%*s}"
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->payload_offset
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->payload_len
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->llc_dsap
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->llc_ssap
+        , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->llc_control
+        , (lvl+1) * DUMP_LVL_SHIFT, "", HDLC_strfragrole(hdlc->frag_role), hdlc->frag_role
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}
+

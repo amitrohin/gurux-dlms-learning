@@ -80,6 +80,10 @@ union hdlc_control {
     struct hdlc_control_u u;
 };
 
+void hdlc_control_i_dump(struct hdlc_control_i const *ci, FILE *fp, int lvl);
+void hdlc_control_s_dump(struct hdlc_control_s const *cs, FILE *fp, int lvl);
+void hdlc_control_u_dump(struct hdlc_control_u const *cu, FILE *fp, int lvl);
+void hdlc_control_dump(union hdlc_control const *control, FILE *fp, int lvl);
 
 typedef struct hdlc_addr {
     uint16_t upper;         /* 7 или 14 бит */
@@ -110,6 +114,8 @@ static inline int hdlc_addr_eq(hdlc_addr_t a, hdlc_addr_t b) {
         a.llen == b.llen && a.lower == b.lower;
 }
 
+void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl);
+
 enum hdlc_frag_role {
     HDLC_FRAG_NONE, /* обычный hdlc, не входит в цепочку фрагментов */
     HDLC_FRAG_HEAD, /* цепочка фрагментов, первый узел */
@@ -134,6 +140,8 @@ typedef struct hdlc {
         STAILQ_ENTRY(hdlc) frag_ent;
     };
 } HDLC;
+
+void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl);
 
 #define HDLC_INITIALIZER(hdlc)  { \
         .nref = 1, \
@@ -287,9 +295,8 @@ typedef struct hdlc_sess {
     LIST_ENTRY(hdlc_sess) mux_ent;
     hdlc_addr_t client, server;
     int nref;
-    int flags;
-#define HDLC_SESS_SNIFFER   1
     int8_t vs, vr;
+    unsigned sniffer :1;
     HDLC *hdlc;
 } HDLC_SESS;
 
@@ -313,6 +320,8 @@ inline void HDLC_SESS_detach(HDLC_SESS *sess) {
     } else
         sess->nref--;
 }
+
+void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl);
 
 inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess) {
     if (*sess)
@@ -359,12 +368,18 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
 inline size_t hdlc_mux_hash_index(hdlc_addr_t a, hdlc_addr_t b) {
     uint32_t ka = ((uint32_t)a.upper << 16) | a.lower;
     uint32_t kb = ((uint32_t)b.upper << 16) | b.lower;
+    size_t index;
     if (ka > kb) {
         uint32_t tmp = ka;
         ka = kb;
         kb = tmp;
     }
-    return (size_t)(((((uint64_t)ka << 32) | kb) * 11400714819323198485ULL) >> (64 - HDLC_MUX_HASH_BITS));
+    index = (size_t)(((((uint64_t)ka << 32) | kb) * 11400714819323198485ULL) >> (64 - HDLC_MUX_HASH_BITS));
+    log("a = {%u(%u)/%u(%u)}, b = {%u(%u),%u(%u)}, index = %zu",
+        a.upper, a.ulen, a.lower, a.llen,
+        b.upper, b.ulen, b.lower, b.llen,
+        index);
+    return index;
 }
 
 typedef struct hdlc_mux {
@@ -404,5 +419,6 @@ inline void HDLC_MUX_set_sess(HDLC_MUX *mux, HDLC_SESS *sess) {
     size_t index = hdlc_mux_hash_index(sess->client, sess->server);
     LIST_INSERT_HEAD(mux->buckets + index, sess, mux_ent);
 }
+
 
 #endif
