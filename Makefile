@@ -1,6 +1,6 @@
 .SUFFIXES:
 
-PROGS := spodes x2b
+PROGS := spodes x2b b2x
 
 SRCS.spodes += main.c
 SRCS.spodes += foo.c
@@ -11,6 +11,7 @@ SRCS.spodes += hdlc.c
 SRCS.spodes += io.c
 
 SRCS.x2b += x2b.c
+SRCS.b2x += b2x.c
 
 CFLAGS ?= -g -O0 -pipe
 CXXFLAGS ?= $(CFLAGS)

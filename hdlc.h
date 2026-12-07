@@ -333,9 +333,11 @@ typedef struct hdlc_sess {
     HDLC *hdlc_s2c;     /* client, monitor */
 } HDLC_SESS;
 
-void HDLC_SESS_init(HDLC_SESS *sess);
+void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,
+        hdlc_addr_t client, hdlc_addr_t server);
 void HDLC_SESS_fini(HDLC_SESS *sess);
-HDLC_SESS *HDLC_SESS_create();
+HDLC_SESS *HDLC_SESS_create(enum hdlc_sess_mode mode, hdlc_addr_t client,
+        hdlc_addr_t server);
 
 inline HDLC_SESS *HDLC_SESS_attach(HDLC_SESS *sess) {
     assert(sess);

@@ -212,10 +212,10 @@ HDLC_FRAMER *HDLC_FRAMER_create() {
     HDLC_FRAMER *framer;
 
     framer = malloc(sizeof(HDLC_FRAMER));
-    if (!framer) {
-        elog2(errno, "malloc(%zu)", sizeof(HDLC_FRAMER));
+    if (!framer)
         HDLC_FRAMER_init(framer);
-    }
+    else
+        elog2(errno, "malloc(%zu)", sizeof(HDLC_FRAMER));
     return framer;
 }
 
@@ -292,12 +292,19 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
             egoto2(E0, errno, "mbuf_addc()");
 
         if (state == HDLC_Initial) {
-            if (c != 0x7e)
-                egoto2_set(E0, EINVAL, "Ожидается начало hdlc-кадра - 0x7e, "
-                    "но прочитано - 0x%02x.", c);
-            framer->state = HDLC_FrameOpenFlag;
+            if (c == 0x7e)
+                framer->state = HDLC_FrameOpenFlag;
+            else {
+                log("DEBUG: Ожидается начало hdlc-кадра - 0x7e, но прочитано - 0x%02x.", c);
+                hdlc->frame.len--;  /* XXX */
+            }
 
         } else if (state == HDLC_FrameOpenFlag) {
+            if (c == 0x7e) {
+                log("DEBUG: Игнорируем повторные байты 0x7e.");
+                hdlc->frame.len--;  /* XXX */
+                continue;
+            }
             if ((c & 0xf0) != 0xa0)
                 egoto2_set(E0, EINVAL, "Ожидается hdlc frame format 3: "
                     "(frame[1] & 0xf0) == 0xa0, но 0x%02x != 0xa0", c & 0xf0);
@@ -564,7 +571,7 @@ E0: return -1;
 }
 
 
-void HDLC_SESS_init(HDLC_SESS *sess, hdlc_sess_mode mode,
+void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,
         hdlc_addr_t client, hdlc_addr_t server)
 {
     sess->client = client;
@@ -572,23 +579,27 @@ void HDLC_SESS_init(HDLC_SESS *sess, hdlc_sess_mode mode,
     sess->nref = 1;
     sess->vs = 0;
     sess->vr = 0;
-    HDLC_XID_PARAMS_init(sess->xid_params);
-    sess->hdlc = NULL;
+    HDLC_XID_PARAMS_init(&sess->xid_params);
+    sess->hdlc_c2s = sess->hdlc_s2c = NULL;
 }
 
 void HDLC_SESS_fini(HDLC_SESS *sess) {
     assert(sess);
     assert(sess->nref == 1);
-    if (sess->hdlc)
-        HDLC_detach(sess->hdlc);
+    if (sess->hdlc_c2s)
+        HDLC_detach(sess->hdlc_c2s);
+    if (sess->hdlc_s2c)
+        HDLC_detach(sess->hdlc_s2c);
 }
 
-HDLC_SESS *   HDLC_SESS_create() {
+HDLC_SESS *   HDLC_SESS_create(enum hdlc_sess_mode mode,
+        hdlc_addr_t client, hdlc_addr_t server)
+{
     HDLC_SESS *sess;
 
     sess = malloc(sizeof *sess);
     if (sess)
-        HDLC_SESS_init(sess);
+        HDLC_SESS_init(sess, mode, client, server);
     else
         elog2(errno, "malloc()");
     return sess;
