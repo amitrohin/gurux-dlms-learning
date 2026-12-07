@@ -116,17 +116,13 @@ static inline int hdlc_addr_eq(hdlc_addr_t a, hdlc_addr_t b) {
 
 void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl);
 
-enum hdlc_frag_role {
-    HDLC_FRAG_NONE, /* обычный hdlc, не входит в цепочку фрагментов */
-    HDLC_FRAG_HEAD, /* цепочка фрагментов, первый узел */
-    HDLC_FRAG_PART, /* цепочка фрагментов, не головной узел */
-};
 typedef struct hdlc {
     int nref;
     struct mbuf frame;
     int16_t length;         /* 11 бит */
     hdlc_addr_t DA, SA;
-    uint8_t fragment_bit;   /* 1 bit */
+    unsigned fragment_bit :1;
+    unsigned fragment_1st :1;
     union hdlc_control control;
     int16_t payload_offset;
     int16_t payload_len;
@@ -134,7 +130,6 @@ typedef struct hdlc {
     int16_t llc_ssap;       /* 0xe6, 0xe7 */
     int16_t llc_control;    /* 0 */
     STAILQ_ENTRY(hdlc) ent;
-    enum hdlc_frag_role frag_role;
     union {
         STAILQ_HEAD(, hdlc) frag_head;
         STAILQ_ENTRY(hdlc) frag_ent;
@@ -150,6 +145,7 @@ void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl);
         .DA = HDLC_ADDR_INITIALIZER((hdlc).DA), \
         .SA = HDLC_ADDR_INITIALIZER((hdlc).SA), \
         .fragment_bit = 0, \
+        .fragment_1st = 0, \
         .control = { .type = -1 }, \
         .payload_offset = -1, \
         .payload_len = -1, \
@@ -157,7 +153,6 @@ void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl);
         .llc_ssap = -1, \
         .llc_control = -1, \
         .ent = {0}, \
-        .frag_role = HDLC_FRAG_NONE, \
         .frag_head = STAILQ_HEAD_INITIALIZER(hdlc.frag_head) \
     }
 
@@ -206,6 +201,8 @@ inline void HDLC_AUTOADDR_cleanup(HDLC (*hdlc)[1]) {
 #define HDLC_AUTOADDR(addr) \
     __attribute__((cleanup(HDLC_AUTOADDR_cleanup))) \
     HDLC addr[1] = {HDLC_INITIALIZER(addr[0])}
+
+int HDLC_is_complete(HDLC *hdlc);
 
 
 enum hdlc_framer_state {
@@ -276,6 +273,31 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io);
 void HDLC_FRAMER_reset(HDLC_FRAMER *framer);
 
 
+typedef struct hdlc_xid_params {
+    uint16_t max_info_tx;
+    uint16_t max_info_rx;
+    uint8_t win_size_tx;
+    uint8_t win_size_rx;
+} HDLC_XID_PARAMS;
+
+#define HDLC_XID_PARAMS_INITIALIZER(xp) { \
+        .max_info_tx = 128, \
+        .max_info_rx = 128, \
+        .win_size_tx = 1, \
+        .win_size_rx = 1, \
+    }
+
+static inline void HDLC_XID_PARAMS_init(HDLC_XID_PARAMS *xp) {
+    xp->max_info_tx = 128;
+    xp->max_info_rx = 128;
+    xp->win_size_tx = 1;
+    xp->win_size_rx = 1;
+}
+
+HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
+    void const *payload, size_t payload_len);
+
+
 /* V(S) — Send State Variable (переменная состояния передачи):
  *     Счетчик (0..7), который хранит номер следующего I-кадра, который мы собираемся
  *     отправить. При формировании исходящего кадра значение V(S) записывается в поле
@@ -288,16 +310,27 @@ void HDLC_FRAMER_reset(HDLC_FRAMER *framer);
  *     N(R) своих ответных кадров (подтверждая тем самым прием всех кадров вплоть до
  *     V(R) - 1).
  */
+enum hdlc_sess_mode {
+    HDLC_CLIENT,
+    HDLC_SERVER,
+    HDLC_MONITOR,
+};
 enum hdlc_sess_state {
-    HDLC_SESS_NDM,
+    HDLC_STATE_NDM,     /* Normal Disconnected Mode */
+    HDLC_STATE_SETUP,   /* Отправлен SNRM, ждем UA */
+    HDLC_STATE_NRM,     /* Normal Response Mode */
+    
 };
 typedef struct hdlc_sess {
-    LIST_ENTRY(hdlc_sess) mux_ent;
     hdlc_addr_t client, server;
     int nref;
     int8_t vs, vr;
-    unsigned sniffer :1;
-    HDLC *hdlc;
+    HDLC_XID_PARAMS xid_params;
+    LIST_ENTRY(hdlc_sess) mux_ent;
+    enum hdlc_sess_mode mode;
+    enum hdlc_sess_state state;
+    HDLC *hdlc_c2s;     /* server, monitor */
+    HDLC *hdlc_s2c;     /* client, monitor */
 } HDLC_SESS;
 
 void HDLC_SESS_init(HDLC_SESS *sess);
@@ -347,19 +380,6 @@ inline int p_getc(uint8_t const **p, size_t *len) {
     }
     return c;
 }
-
-
-typedef struct hdlc_xid_params {
-    uint16_t max_info_tx;
-    uint16_t max_info_rx;
-    uint8_t win_size_tx;
-    uint8_t win_size_rx;
-} HDLC_XID_PARAMS;
-
-HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
-    void const *payload, size_t payload_len);
-
-
 
 
 #define HDLC_MUX_HASH_BITS  7

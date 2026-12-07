@@ -255,10 +255,76 @@ int main(int argc, char *argv[]) {
         
     }
 
-
-
     HDLC_fini(hdlc);
     HDLC_SESS_fini(hdlc_sess);
+
+
+
+    IO io[1];
+    HDLC_FRAMER framer[1];
+    HDLC_SESS sess[1];
+    ...
+    HDLC_SESS_init(
+        sess,
+        HDLC_CLIENT,
+        HDLC_ADDR_1B(16),       // локальный адрес
+        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
+    )
+    #if 0
+    // В случае сервера и монитора, сессии создаются автоматически внутри HDLC_MUX
+    sess = HDLC_SESS_create(
+        HDLC_SERVER,            // или HDLC_MONITOR в случае монитора
+        HDLC_ADDR_1B(16),       // локальный адрес
+        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
+    )
+    #endif
+    ...
+    while (1) {
+        int f_rc = HDLC_FRAMER_update(framer, io);
+        if (f_rc < 0)
+            egoto2(E0, errno, "HDLC_FRAMER_update() failed.");
+        else if (!f_rc)
+            break;
+        else if (f_rc == 1) {
+            HDLC_AUTOPTR(hdlc);
+
+            hdlc = HDLC_FRAMER_get_hdlc(framer);
+            HDLC_dump_frame(hdlc);
+            HDLC_FRAMER_reset(framer);  // после этого framer готов читать следующий пакет
+            HDLC_detach(hdlc);
+            hdlc = NULL;
+
+            // Тут подразумевается, что HDLC_SESS_update()
+            s_rc = HDLC_SESS_update(sess, hdlc);
+
+            if (s_rc < 0) {
+                if (errno == EAGAIN) {
+                    // Пакет в sess->hdlc не собран полностью (не все
+                    // фрагменты получены), и право на передачу не передано.
+                    continue;
+                }
+                egoto2(E0, errno, "HDLC_SESS_update() failed.");
+            } else if (!s_rc) {
+                // изменилось состояние сессии
+                if (sess->state == HDLC_STATE_NDM)
+                    break;
+                continue;
+            } else if (s_rc == 1) {
+                // пакет принят (возможно был собран из фрагментов
+                // удаленная сторона передала токен, мы должны что-то отправить
+                hdlc = HDLC_SESS_get_hdlc(sess);
+                if (!HDLC_is_complete(hdlc)) {
+                    HDLC_AUTOPTR(hdlc_rr);
+                    hdlc_rr = HDLC_SESS_build_RR(sess);
+                    HDLC_send(hdlc_rr);
+                    continue;
+                }
+                ...
+            }
+        } else
+            panic("Internal error");
+    }
+    ...
     */
 
 
@@ -404,8 +470,8 @@ int main(int argc, char *argv[]) {
                             case HDLC_U_UA:     // Unnumbered Acknowledge
                             case HDLC_U_DM:     // Disconnected Mode
                             case HDLC_U_FRMR:   // Frame Reject
-                            case HDLC_U_RD:     // Request Disconnect
-                            case HDLC_U_RIM:    // Request Initialization Mode
+                            //case HDLC_U_RD:     // Request Disconnect
+                            //case HDLC_U_RIM:    // Request Initialization Mode
                                 client = hdlc->DA;
                                 server = hdlc->SA;
                                 break;
