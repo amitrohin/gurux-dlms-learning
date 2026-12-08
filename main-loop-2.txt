@@ -1,0 +1,248 @@
+diff --git a/main.c b/main.c
+index 0089ce1..9c127bd 100644
+--- a/main.c
++++ b/main.c
+@@ -61,243 +61,6 @@ int main(int argc, char *argv[]) {
+     } else
+         IO_init_fd("stdin/stdout", 0, IO_FREE_DEV);
+ 
+-    /*
+-    typedef struict hdlc_sess {
+-        int16_t DA_upper;
+-        int16_t DA_lower;
+-        int16_t SA_upper;
+-        int16_t SA_lower;
+-        uint8_t ns;
+-        uint8_t nr;
+-    } HDLC_SESS;
+-
+-    HDLC_SESS hdlc_sess[1];
+-    HDLC hdlc[1];
+-    int kq;
+-    struct kevent kev[2];
+-
+-    kq = kqueue();
+-    if (kq < 0)
+-        egoto2(E0, errno, "kqueue()");
+-    EV_SET(&kev[0], fileno(fp), EVFILT_READ,  EV_ADD|EV_DISABLE, 0, 0, NULL);
+-    EV_SET(&kev[1], fileno(fp), EVFILT_WRITE, EV_ADD|EV_DISABLE, 0, 0, NULL);
+-    rc = kevent(kq, kev, sizeof kev/sizeof kev[0], kev, sizeof kev/sizeof kev[0], NULL);
+-    if (rc < 0)
+-        egoto2(E0, errno, "kevent()");
+-    for (int i = 0; i < rc; i++)
+-        if (kev[i].flags & EV_ERROR)
+-            egoto2_set(E0, (int)kev[i].data, "Не получилось создать событие %s.", 
+-                kev[i].filter == EVFILT_READ ? "чтения из потока" : "записи в поток");
+-
+-    HDLC_SESS_init2(hdlc_sess, 1, 8574, 16, -1);
+-    HDLC_init(hdlc);
+-
+-    hdlc->DA_upper = hdlc_sess->DA_upper;
+-    hdlc->DA_lower = hdlc_sess->DA_lower;
+-    hdlc->SA_upper = hdlc_sess->SA_upper;
+-    hdlc->SA_lower = hdlc_sess->SA_lower;
+-    hdlc->fragment_bit = 0;
+-    hdlc->control.type = HDLC_U;
+-    hdlc->control.u.cmd = HDLC_U_SNRM;
+-    hdlc->control.u.pf = 1;
+-
+-    if (DHLC_build_frame(hdlc, payload, payload_len))
+-        egoto(E0, "DHLC_build_frame() failed.");
+-
+-    HDLC_dump_frame(hdlc);
+-
+-
+-
+-    buf = hdlc->frame.buf;
+-    len = hdlc->frame.len;
+-    while (1) {
+-        if (len) {
+-            size_t n = fwrite(buf, 1, len, fp);
+-            buf += n;
+-            len -= n;
+-        }
+-        if (!len)
+-            if (!fflush(fp))
+-                break;
+-        assert(ferror(fp));
+-        if (errno == EPIPE)
+-            break;
+-        if (errno != EAGAIN)
+-            egoto2(E0, errno, "fflush()")
+-        clearerr(fp);
+-        EV_SET(kev, fileno(fp), EVFILT_WRITE, EV_ENABLE|EV_DISPATCH, 0, 0, NULL);
+-        rc = kevent(kq, &kev[0], 1, &kev[0], 1, NULL);
+-        if (rc < 0)
+-            egoto2(E0, errno, "kevent()");
+-        assert(rc);
+-        if (kev[0].flags & EV_ERROR)
+-            egoto2_set(E0, (int)kev[0].data, "Не получилось активировать событие записи в поток.");
+-    }
+-
+-
+-    HDLC_IO hdlc_io[1];
+-
+-    HDLC_IO_init(hdlc_io, fp);
+-    HDLC_build_frame(hdlc);
+-
+-    HDLC_IO_send(hdlc_io, hdlc, timeout_ms);
+-    while (1) {
+-        rc = HDLC_IO_wait(hdlc_io);
+-        if (rc < 0) {
+-            if (errno == EAGAIN)
+-                continue;
+-            if (errno == ETIMEDWAIT)
+-                ...
+-            if (errno == EPIPE)
+-                ...
+-            ...
+-        }
+-        if (!rc)
+-            break;
+-        while (1) {
+-            HDLC *p = HDLC_IO_get_hdlc(hdlc_io);
+-            if (!p)
+-                break;
+-            DHLC_dump_frame(p);
+-        }
+-    }
+-
+-    HDLC_IO_recv(hdlc_io, timeout_ms);
+-    while (1) {
+-        rc = HDLC_IO_wait(hdlc_io);
+-        if (rc < 0) {
+-            if (errno == EAGAIN)
+-                continue;
+-            if (errno == ETIMEDWAIT)
+-                ...
+-            if (errno == EPIPE)
+-                ...
+-            ...
+-        }
+-        if (!rc)
+-            break;
+-        while (1) {
+-            HDLC *p = HDLC_IO_get_hdlc(hdlc_io);
+-            if (!p)
+-                break;
+-            DHLC_dump_frame(p);
+-        }
+-        
+-    }
+-    
+-
+-    0. timeout = 0 (нет ожидания)
+-    1. вычитываем принятые пакеты.
+-    2. пытаемся отправить.
+-        если ушло все - завершаемся.
+-        если нет 
+-
+-
+-    struct pollfd pfd[1] = {{.fd = fileno(fp), .events = POLLIN, .revents = 0}};
+-
+-    buf = hdlc->frame.buf;
+-    len = hdlc->frame.len;
+-    while (1) {
+-        if (len) {
+-            size_t n = fwrite(buf, 1, len, fp);
+-            buf += n;
+-            len -= n;
+-        }
+-        if (!len)
+-            if (!fflush(fp))
+-                break;
+-        assert(ferror(fp));
+-        if (errno == EPIPE)
+-            break;
+-        if (errno != EAGAIN)
+-            egoto2(E0, errno, "fflush()")
+-        clearerr(fp);
+-
+-        pfd[0].events |= POLLOUT;
+-        while (1) {
+-            rc = poll(pfd, 1, timeout_ms);
+-            if (rc < 0)
+-                if (errno == EINTR)
+-                    
+-                egoto2(E0, errno, "poll()");
+-            
+-        }
+-        
+-    }
+-
+-    HDLC_fini(hdlc);
+-    HDLC_SESS_fini(hdlc_sess);
+-
+-
+-
+-    IO io[1];
+-    HDLC_FRAMER framer[1];
+-    HDLC_SESS sess[1];
+-    ...
+-    HDLC_SESS_init(
+-        sess,
+-        HDLC_CLIENT,
+-        HDLC_ADDR_1B(16),       // локальный адрес
+-        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
+-    )
+-    #if 0
+-    // В случае сервера и монитора, сессии создаются автоматически внутри HDLC_MUX
+-    sess = HDLC_SESS_create(
+-        HDLC_SERVER,            // или HDLC_MONITOR в случае монитора
+-        HDLC_ADDR_1B(16),       // локальный адрес
+-        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
+-    )
+-    #endif
+-    ...
+-    while (1) {
+-        int f_rc = HDLC_FRAMER_update(framer, io);
+-        if (f_rc < 0)
+-            egoto2(E0, errno, "HDLC_FRAMER_update() failed.");
+-        else if (!f_rc)
+-            break;
+-        else if (f_rc == 1) {
+-            HDLC_AUTOPTR(hdlc);
+-
+-            hdlc = HDLC_FRAMER_get_hdlc(framer);
+-            HDLC_dump_frame(hdlc);
+-            HDLC_FRAMER_reset(framer);  // после этого framer готов читать следующий пакет
+-            HDLC_detach(hdlc);
+-            hdlc = NULL;
+-
+-            // Тут подразумевается, что HDLC_SESS_update()
+-            s_rc = HDLC_SESS_update(sess, hdlc);
+-
+-            if (s_rc < 0) {
+-                if (errno == EAGAIN) {
+-                    // Пакет в sess->hdlc не собран полностью (не все
+-                    // фрагменты получены), и право на передачу не передано.
+-                    continue;
+-                }
+-                egoto2(E0, errno, "HDLC_SESS_update() failed.");
+-            } else if (!s_rc) {
+-                // изменилось состояние сессии
+-                if (sess->state == HDLC_STATE_NDM)
+-                    break;
+-                continue;
+-            } else if (s_rc == 1) {
+-                // пакет принят (возможно был собран из фрагментов
+-                // удаленная сторона передала токен, мы должны что-то отправить
+-                hdlc = HDLC_SESS_get_hdlc(sess);
+-                if (!HDLC_is_complete(hdlc)) {
+-                    HDLC_AUTOPTR(hdlc_rr);
+-                    hdlc_rr = HDLC_SESS_build_RR(sess);
+-                    HDLC_send(hdlc_rr);
+-                    continue;
+-                }
+-                ...
+-            }
+-        } else
+-            panic("Internal error");
+-    }
+-    ...
+-    */
+-
+-
+     static HDLC_FRAMER framer[1];
+     static HDLC_MUX mux[1];
+ 

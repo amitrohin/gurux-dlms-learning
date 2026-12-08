@@ -6,42 +6,56 @@
 #include <stdlib.h>
 #include <sys/types.h>
 #include <errno.h>
+#include <termios.h>
 
 typedef struct io {
     int nref;
+#define IO_CLOSE_FD       1
+#define IO_FREE_DEV       2
+#define IO_SERIAL         4
+#define IO_TERMIOS_VALID  8
+    unsigned int flags;
     int fd;
     size_t len;
     size_t pos;
     uint8_t buf[512];
+    speed_t speed;
+    char *dev;
+    struct termios tios;
 } IO;
 
-inline void IO_init(IO *io, int fd) {
-    io->nref = 1;
-    io->fd = fd;
-    io->len = io->pos = 0;
-}
+#define IO_INITIALIZER(io) \
+    { \
+        .nref = 1, \
+        .fd = -1, \
+        .flags = 0, \
+        .len = 0, \
+        .pos = 0, \
+        .speed = 0, \
+        .dev = NULL, \
+        .tios = {0} \
+    }
 
-inline void IO_fini(IO *io) {
-    assert(io->nref == 1);
-    if (io->fd != -1)
-        close(io->fd);
-}
+void    IO_init(IO *io);
+IO *    IO_create();
 
-inline IO *IO_create(int fd) {
-    IO *io = malloc(sizeof(*io));
-    if (io)
-        IO_init(io, fd);
-    else
-        elog2(errno, "malloc()");
-    return io;
-}
+void    IO_init_fd(IO *io, char *dev, int fd, int flags);
+IO *    IO_create_fds(char *dev, int fd, int flags);
+
+int     IO_init_serial(IO *io, char *dev, speed_t speed, int flags);
+IO *    IO_create_serial(char *dev, speed_t speed, int flags);
+
+void    IO_fini(IO *io);
+
+static void STATIC_IO_cleanup(IO **iop) { IO_fini(*iop); }
+#define STATIC_IO_CLEANUP(io) \
+    IO *AUTONAME __attribute__((cleanup(STATIC_IO_cleanup), unused)) = &(io)
 
 inline IO *IO_attach(IO *io) {
     assert(io->nref > 0);
     io->nref++;
     return io;
 }
-
 inline void IO_detach(IO *io) {
     assert(io->nref > 0);
     if (io->nref == 1) {
@@ -60,7 +74,7 @@ inline int IO_getc(IO *io) {
         return io->buf[io->pos++];
     ssize_t rc = IO_fill(io);
     if (rc <= 0) {
-        if (rc == 0)
+        if (!rc)
             errno = 0;
         return -1;
     }

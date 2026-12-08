@@ -119,4 +119,8 @@ FILE *dup_fp(FILE *fp, char const *mode);
 
 #define DUMP_LVL_SHIFT  4
 
+#define MAPENTRY(s)     [s] = #s
+#define CASENTRY(v, s)  case s: v = #s; break;
+
+
 #endif

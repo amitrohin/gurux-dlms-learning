@@ -1,13 +1,105 @@
 // vi: ts=4:sts=4:sw=4:et:noai:nosi:nu:syn=off
 
 #include <sys/uio.h>
+#include <termios.h>
+#include <fcntl.h>
 
 #include "foo.h"
 #include "io.h"
 
-extern inline void IO_init(IO *io, int fd);
-extern inline void IO_fini(IO *io);
-extern inline IO *IO_create(int fd);
+void IO_init(IO *io) {
+    io->nref = 1;
+    io->fd = -1;
+    io->flags = 0;
+    io->len = 0;
+    io->pos = 0;
+    io->speed = 0;
+    io->dev = NULL;
+    memset(&io->tios, 0, sizeof io->tios);
+}
+
+void IO_init_fd(IO *io, char *dev, int fd, int flags) {
+    IO_init(io);
+    io->fd = fd;
+    io->dev = dev;
+    io->flags |= flags & (IO_CLOSE_FD|IO_FREE_DEV);
+}
+
+int IO_init_serial(IO *io, char *dev, speed_t speed, int flags) {
+    struct termios raw;
+
+    IO_init(io);
+    io->flags |= IO_SERIAL;
+    io->dev = dev;
+    io->speed = speed;
+    io->flags |= flags & (IO_CLOSE_FD|IO_FREE_DEV);
+    io->fd = open(io->dev, O_RDWR | O_NOCTTY);
+    if (io->fd < 0)
+        egoto2(E0, errno, "open(): %s", io->dev);
+    io->flags |= IO_CLOSE_FD;
+    if (tcgetattr(io->fd, &io->tios) < 0)
+        egoto2(E0, errno, "tcgetattr(): %s", io->dev);
+    io->flags |= IO_TERMIOS_VALID;
+    raw = io->tios;
+    if (cfsetspeed(&raw, io->speed) < 0)
+        egoto2(E0, errno, "cfsetspeed(): %s: speed = %d", io->dev, io->speed);
+    cfmakeraw(&raw);
+    raw.c_cflag |= CLOCAL;
+    printf("MIN = %d, TIME = %d\n", raw.c_cc[VMIN], raw.c_cc[VTIME]);
+    if (tcsetattr(io->fd, TCSAFLUSH, &raw) < 0)
+        egoto2(E0, errno, "tcsetattr(): %s", io->dev);
+    return 0;
+
+E0: IO_fini(io);
+    return -1;
+}
+
+void IO_fini(IO *io) {
+    if (io->nref != 1)
+        panic("Количество ссылок на объект io должно быть равно 1 "
+            "(имеем %d).", io->nref);
+    if (io->fd != -1) {
+        if ((io->flags & IO_SERIAL) && (io->flags & IO_TERMIOS_VALID))
+            if (tcsetattr(io->fd, TCSANOW, &io->tios) < 0)
+                elog2(errno, "tcsetattr(TCSANOW): %s", io->dev);
+        if (io->flags & IO_CLOSE_FD)
+            close(io->fd);
+    }
+    if ((io->flags & IO_FREE_DEV) && io->dev)
+        free(io->dev);
+}
+
+IO *IO_create() {
+    IO *io = malloc(sizeof(IO));
+    if (io)
+        IO_init(io);
+    else
+        elog2(errno, "malloc()");
+    return io;
+}
+
+IO *IO_create_fd(char *dev, int fd, int flags) {
+    IO *io = malloc(sizeof(IO));
+    if (io)
+        IO_init_fd(io, dev, fd, flags);
+    else
+        elog2(errno, "malloc()");
+    return io;
+}
+
+IO *IO_create_serial(char *dev, speed_t speed, int flags) {
+    IO *io = malloc(sizeof(*io));
+    if (io) {
+        if (IO_init_serial(io, dev, speed, flags)) {
+            IO_fini(io);
+            free(io);
+            io = NULL;
+        }
+    } else
+        elog2(errno, "malloc()");
+    return io;
+}
+
 extern inline IO *IO_attach(IO *io);
 extern inline void IO_detach(IO *io);
 
@@ -44,7 +136,7 @@ ssize_t IO_read(IO *io, void *buf, size_t cap) {
     iov[0].iov_base = dst;
     iov[0].iov_len = dst_cap;
     iov[1].iov_base = io->buf;
-    iov[1].iov_len = sizeof io->buf;
+    iov[1].iov_len = sizeof(io->buf);
     br = readv(io->fd, iov, 2);
     if (br < 0) {
         if (nbytes)

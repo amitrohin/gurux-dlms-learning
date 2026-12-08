@@ -9,9 +9,6 @@
 #include "hdlc.h"
 
 
-#define MAPENTRY(s)     [s] = #s
-#define CASENTRY(v, s)  case s: v = #s; break;
-
 static char const *hdlc_type_strmap[] = {
     MAPENTRY(HDLC_I),
     MAPENTRY(HDLC_S),
@@ -67,7 +64,7 @@ static char const *HDLC_U_strcmd(enum hdlc_u_cmd cmd) {
 
 void HDLC_init(HDLC *hdlc) {
     hdlc->nref = 1;
-    mbuf_init(&hdlc->frame);
+    MBUF_init(&hdlc->frame);
     hdlc->length = 0;
     hdlc_addr_init(&hdlc->DA);
     hdlc_addr_init(&hdlc->SA);
@@ -81,7 +78,7 @@ void HDLC_init(HDLC *hdlc) {
     hdlc->llc_control = -1;
     STAILQ_NEXT(hdlc, ent) = NULL;
     STAILQ_INIT(&hdlc->frag_head);
-    if (mbuf_resize(&hdlc->frame, 128))
+    if (MBUF_resize(&hdlc->frame, 128))
         elog("WARNING: Ошибка резервирования 128 байтов под hdlc фрейм.");
 }
 
@@ -90,7 +87,7 @@ void HDLC_reset(HDLC *hdlc) {
     if (hdlc->nref != 1)
         panic("Очистить буфер можно только если на него никто кроме нас не ссылается.");
     assert(hdlc->frame.nref == 1);
-    mbuf_reset(&hdlc->frame);
+    MBUF_reset(&hdlc->frame);
     hdlc->length = 0;
     hdlc_addr_init(&hdlc->DA);
     hdlc_addr_init(&hdlc->SA);
@@ -114,7 +111,7 @@ void HDLC_reset(HDLC *hdlc) {
 void HDLC_fini(HDLC *hdlc) {
     assert(hdlc);
     assert(hdlc->nref == 1);
-    mbuf_fini(&hdlc->frame);
+    MBUF_fini(&hdlc->frame);
     if (hdlc->fragment_1st) {
         HDLC *p = STAILQ_FIRST(&hdlc->frag_head);
         while (p) {
@@ -242,7 +239,6 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
     HDLC *hdlc;
 
     hdlc = framer->hdlc;
-
     if (framer->state == HDLC_Complete) {
         if (hdlc) {
             if (HDLC_shared(hdlc)) {
@@ -254,7 +250,6 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
         }
         framer->state = HDLC_Initial;
     }
-
     if (framer->state == HDLC_Initial) {
         if (!hdlc) {
             hdlc = HDLC_create();
@@ -263,7 +258,6 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
             framer->hdlc = hdlc;
         }
     }
-
     while (1) {
         /* framer->state - это состояние чтения пакета, на который указывает hdlc */
         enum hdlc_framer_state state = framer->state;
@@ -284,12 +278,12 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
         c &= 0xff;
         log("0x%02x", c);
 
-        if (!mbuf_len(&hdlc->frame)) {
-            if (mbuf_resize(&hdlc->frame, 128))
-                elog("WARNING: Не получилось зарезервировать 128 байтов под фрейм hdlc.");
+        if (!MBUF_len(&hdlc->frame)) {
+            if (MBUF_resize(&hdlc->frame, 128))
+                egoto(E0, "WARNING: Не получилось зарезервировать 128 байтов под фрейм hdlc.");
         }
-        if (mbuf_addc(&hdlc->frame, c) < 0)
-            egoto2(E0, errno, "mbuf_addc()");
+        if (MBUF_addc(&hdlc->frame, c) < 0)
+            egoto2(E0, errno, "MBUF_addc()");
 
         if (state == HDLC_Initial) {
             if (c == 0x7e)
@@ -465,12 +459,14 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
             framer->state = HDLC_HCS_1;
 
         } else if (state == HDLC_HCS_1) {
-            hdlc->payload_offset = mbuf_len(&hdlc->frame);
+            hdlc->payload_offset = MBUF_len(&hdlc->frame);
             uint16_t cksum_orig =
-                (uint8_t)hdlc->frame.buf[hdlc->frame.len - 2] + 
-                (uint8_t)hdlc->frame.buf[hdlc->frame.len - 1] * 256U;
-            uint16_t cksum_calc = crc16((uint8_t *)(hdlc->frame.buf + 1),
-                hdlc->payload_offset - 2 /* hcs */ - 1 /* open flag 0x7e */);
+                MBUF_data(&hdlc->frame)[hdlc->frame.len - 2] + 
+                MBUF_data(&hdlc->frame)[hdlc->frame.len - 1] * 256U;
+            uint16_t cksum_calc = crc16(
+                MBUF_data(&hdlc->frame) + 1,
+                hdlc->payload_offset - 2 /* hcs */ - 1 /* open flag 0x7e */
+            );
             if (cksum_orig != cksum_calc)
                 egoto2_set(E0, EBADMSG, "Bad check sum (hdlc hcs)");
             log("  [hdlc] hcs/fcs: cksum is ok");
@@ -497,8 +493,8 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
         } else if (state == HDLC_Payload_) {
             assert(hdlc->payload_len);
-            assert(mbuf_len(&hdlc->frame) <= 1 + hdlc->length - 2);
-            if (mbuf_len(&hdlc->frame) == 1 + hdlc->length - 2)
+            assert(MBUF_len(&hdlc->frame) <= 1 + hdlc->length - 2);
+            if (MBUF_len(&hdlc->frame) == 1 + hdlc->length - 2)
                 framer->state = HDLC_Payload;
 
         } else if (state == HDLC_Payload) {
@@ -506,9 +502,9 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 
         } else if (state == HDLC_FCS_1) {
             uint16_t cksum_orig =
-                (uint8_t)hdlc->frame.buf[hdlc->frame.len - 2] + 
-                (uint8_t)hdlc->frame.buf[hdlc->frame.len - 1] * 256U;
-            uint16_t cksum_calc = crc16(hdlc->frame.buf + 1, hdlc->length - 2);
+                (uint8_t)MBUF_data(&hdlc->frame)[hdlc->frame.len - 2] + 
+                (uint8_t)MBUF_data(&hdlc->frame)[hdlc->frame.len - 1] * 256U;
+            uint16_t cksum_calc = crc16(MBUF_data(&hdlc->frame) + 1, hdlc->length - 2);
             if (cksum_orig != cksum_calc)
                 egoto2_set(E0, EBADMSG, "Ошибка контрольной суммы кадра FCS: "
                     "ожидалось 0x%04x, получено 0x%04x.", cksum_calc, cksum_orig);
@@ -527,7 +523,9 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
         } else
             panic("Unhandled state: %s", HDLC_FRAMER_strstate(state));
             
-        log("  >>> %s -> %s", HDLC_FRAMER_strstate(state), HDLC_FRAMER_strstate(framer->state));
+        if (state != framer->state)
+            log("  >>> %s -> %s", HDLC_FRAMER_strstate(state),
+                HDLC_FRAMER_strstate(framer->state));
     }
 
     /* [9.3]
@@ -570,46 +568,6 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 E0: return -1;
 }
 
-
-void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,
-        hdlc_addr_t client, hdlc_addr_t server)
-{
-    sess->client = client;
-    sess->server = server;
-    sess->nref = 1;
-    sess->vs = 0;
-    sess->vr = 0;
-    HDLC_XID_PARAMS_init(&sess->xid_params);
-    sess->hdlc_c2s = sess->hdlc_s2c = NULL;
-}
-
-void HDLC_SESS_fini(HDLC_SESS *sess) {
-    assert(sess);
-    assert(sess->nref == 1);
-    if (sess->hdlc_c2s)
-        HDLC_detach(sess->hdlc_c2s);
-    if (sess->hdlc_s2c)
-        HDLC_detach(sess->hdlc_s2c);
-}
-
-HDLC_SESS *   HDLC_SESS_create(enum hdlc_sess_mode mode,
-        hdlc_addr_t client, hdlc_addr_t server)
-{
-    HDLC_SESS *sess;
-
-    sess = malloc(sizeof *sess);
-    if (sess)
-        HDLC_SESS_init(sess, mode, client, server);
-    else
-        elog2(errno, "malloc()");
-    return sess;
-}
-
-extern inline HDLC_SESS *   HDLC_SESS_attach(HDLC_SESS *sess);
-extern inline void          HDLC_SESS_detach(HDLC_SESS *sess);
-
-extern inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess);
-extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
 
 #define HDLC_XID_FORMAT_ID          0x81
 #define HDLC_XID_GROUP_ID           0x80
@@ -787,6 +745,81 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
 }
 
 
+
+void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,
+        hdlc_addr_t client, hdlc_addr_t server)
+{
+    sess->client = client;
+    sess->server = server;
+    sess->nref = 1;
+    sess->vs = 0;
+    sess->vr = 0;
+    HDLC_XID_PARAMS_init(&sess->xid_params);
+    sess->mode = mode;
+    sess->state = HDLC_STATE_UNKNOWN;
+    sess->hdlc_c2s = sess->hdlc_s2c = NULL;
+}
+
+void HDLC_SESS_fini(HDLC_SESS *sess) {
+    assert(sess);
+    assert(sess->nref == 1);
+    if (sess->hdlc_c2s)
+        HDLC_detach(sess->hdlc_c2s);
+    if (sess->hdlc_s2c)
+        HDLC_detach(sess->hdlc_s2c);
+}
+
+HDLC_SESS *   HDLC_SESS_create(enum hdlc_sess_mode mode,
+        hdlc_addr_t client, hdlc_addr_t server)
+{
+    HDLC_SESS *sess;
+
+    sess = malloc(sizeof *sess);
+    if (sess)
+        HDLC_SESS_init(sess, mode, client, server);
+    else
+        elog2(errno, "malloc()");
+    return sess;
+}
+
+extern inline HDLC_SESS *   HDLC_SESS_attach(HDLC_SESS *sess);
+extern inline void          HDLC_SESS_detach(HDLC_SESS *sess);
+
+extern inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess);
+extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
+
+
+/* -1  - системная ошибка.
+ *       [!] особенно интересны EAGAIN и EINTR.
+ *  0  - никакой обработки не требуется.
+ *  1  - состояние сессии изменилось, нужно обработать и сдвинуть,
+ *       если нужно состояние.
+ */
+int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
+    if (hdlc_addr_eq(sess->client, hdlc->SA) && hdlc_addr_eq(sess->server, hdlc->DA))
+        direct = C2S;
+    else if (hdlc_addr_eq(sess->client, hdlc->DA) && hdlc_addr_eq(sess->server, hdlc->SA))
+        direct = S2C;
+    else
+        panic("Пакет не попадает в текущую сессию.");
+    switch (sess->state) {
+        HDLC_DISCONNECTED:
+            
+        HDLC_CONNECTING:
+        HDLC_CONNECTED:
+        HDLC_SENDING:
+        HDLC_SENDING_WAIT:
+        HDLC_SENT:
+        HDLC_RECEIVING:
+        HDLC_RECEIVING_WAIT:
+        HDLC_RECEIVED:
+    }
+}
+
+
+
+
+
 extern inline void          HDLC_MUX_init(HDLC_MUX *mux);
 extern inline void          HDLC_MUX_fini(HDLC_MUX *mux);
 extern inline size_t        hdlc_mux_hash_index(hdlc_addr_t a, hdlc_addr_t b);
@@ -795,7 +828,7 @@ extern inline void          HDLC_MUX_set_sess(HDLC_MUX *mux, HDLC_SESS *sess);
 
 
 
-void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl) {
+void hdlc_addr_dump(hdlc_addr_t const *a, FILE *fp, int lvl) {
     fprintf(fp,
         "(hdlc_addr_t) { /* addr: 0x%0*" PRIxPTR " */\n"
         "%*supper = (uint16_t) %u,\n"
@@ -803,11 +836,11 @@ void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl) {
         "%*sulen = (uint8_t) %u,\n"
         "%*sllen = (uint8_t) %u,\n"
         "%*s}"
-        , (int)(2 * sizeof(void *)), (uintptr_t)&a
-        , (lvl+1) * DUMP_LVL_SHIFT, "", a.upper
-        , (lvl+1) * DUMP_LVL_SHIFT, "", a.lower
-        , (lvl+1) * DUMP_LVL_SHIFT, "", a.ulen
-        , (lvl+1) * DUMP_LVL_SHIFT, "", a.llen
+        , (int)(2 * sizeof(void *)), (uintptr_t)a
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a->upper
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a->lower
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a->ulen
+        , (lvl+1) * DUMP_LVL_SHIFT, "", a->llen
         , lvl * DUMP_LVL_SHIFT, ""
     );
 }
@@ -908,19 +941,19 @@ void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl) {
         , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->nref
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
-    mbuf_dump(&hdlc->frame, fp, lvl+1);
+    MBUF_dump(&hdlc->frame, fp, lvl+1);
     fprintf(fp, ",\n"
         "%*slength = (int16_t) %u, /* 11 bits */\n"
         "%*sDA = "
         , (lvl+1) * DUMP_LVL_SHIFT, "", hdlc->length
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
-    hdlc_addr_dump(hdlc->DA, fp, lvl+1);
+    hdlc_addr_dump(&hdlc->DA, fp, lvl+1);
     fprintf(fp, ",\n"
         "%*sSA = "
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
-    hdlc_addr_dump(hdlc->SA, fp, lvl+1);
+    hdlc_addr_dump(&hdlc->SA, fp, lvl+1);
     fprintf(fp, ",\n"
         "%*sfragment_bit = (unsigned :1) %u,\n"
         "%*sfragment_1st = (unsigned :1) %u,\n"
@@ -948,28 +981,57 @@ void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl) {
     );
 }
 
-void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl) {
-#if 0
+void HDLC_XID_PARAMS_dump(HDLC_XID_PARAMS const *xid_params, FILE *fp, int lvl) {
     fprintf(fp,
-        "%#p = (HDLC_SESS *) {\n"
-        "    client = (hdlc_addr_t) {\n"
-        "        upper = (uint16_t) %u,\n"
-        "        lower = (uint16_t) %u,\n"
-        "        ulen = (uint8_t :4) %u,\n"
-        "        llen = (uint8_t :4) %u,\n"
-        "    },\n"
-        "    server = (hdlc_addr_t) {\n"
-        "        upper = (uint16_t) %u,\n"
-        "        lower = (uint16_t) %u,\n"
-        "        ulen = (uint8_t :4) %u,\n"
-        "        llen = (uint8_t :4) %u,\n"
-        "    },\n"
-        "    nref = (int) %d,\n"
-        "    flags = (unsigned int) %d,\n"
-        "}"
-        ,
+        "(HDLC_XID_PARAMS) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*smax_info_tx = (uint16_t)%u\n"
+        "%*smax_info_rx = (uint16_t)%u\n"
+        "%*swin_size_tx = (uint8_t)%u\n"
+        "%*swin_size_rx = (uint8_t)%u\n"
+        "%*s}"
+        , (int)(2 * sizeof(void *)), (uintptr_t)xid_params
+        , (lvl+1) * DUMP_LVL_SHIFT, "", xid_params->max_info_tx
+        , (lvl+1) * DUMP_LVL_SHIFT, "", xid_params->max_info_rx
+        , (lvl+1) * DUMP_LVL_SHIFT, "", xid_params->win_size_tx
+        , (lvl+1) * DUMP_LVL_SHIFT, "", xid_params->win_size_rx
+        , lvl * DUMP_LVL_SHIFT, ""
     );
-#endif
 }
 
-
+void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl) {
+    fprintf(fp,
+        "(HDLC_SESS) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*sclient = "
+        , (int)(2 * sizeof(void *)), (uintptr_t)sess
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    hdlc_addr_dump(&sess->client, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*sserver = "
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    hdlc_addr_dump(&sess->server, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*snref = (int) %d,\n"
+        "%*svs = (int8_t) %d,\n"
+        "%*svr = (int8_t) %d,\n"
+        "%*sxid_params = "
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->nref
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->vs
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->vs
+        , (lvl+1) * DUMP_LVL_SHIFT, ""
+    );
+    HDLC_XID_PARAMS_dump(&sess->xid_params, fp, lvl+1);
+    fprintf(fp, ",\n"
+        "%*smode = (enum hdlc_sess_mode) %d,\n"
+        "%*sstate = (enum hdlc_sess_state) %d,\n"
+        "%*shdlc_c2s =  0x%0*" PRIxPTR ",\n"
+        "%*shdlc_s2c =  0x%0*" PRIxPTR ",\n"
+        "%*s}"
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->mode
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->state
+        , (lvl+1) * DUMP_LVL_SHIFT, "", (int)(2 * sizeof(void *)), (uintptr_t)sess->hdlc_c2s
+        , (lvl+1) * DUMP_LVL_SHIFT, "", (int)(2 * sizeof(void *)), (uintptr_t)sess->hdlc_s2c
+        , lvl * DUMP_LVL_SHIFT, ""
+    );
+}

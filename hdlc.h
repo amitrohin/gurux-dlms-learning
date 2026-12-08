@@ -114,11 +114,10 @@ static inline int hdlc_addr_eq(hdlc_addr_t a, hdlc_addr_t b) {
         a.llen == b.llen && a.lower == b.lower;
 }
 
-void hdlc_addr_dump(hdlc_addr_t a, FILE *fp, int lvl);
+void hdlc_addr_dump(hdlc_addr_t const *a, FILE *fp, int lvl);
 
 typedef struct hdlc {
     int nref;
-    struct mbuf frame;
     int16_t length;         /* 11 бит */
     hdlc_addr_t DA, SA;
     unsigned fragment_bit :1;
@@ -134,13 +133,14 @@ typedef struct hdlc {
         STAILQ_HEAD(, hdlc) frag_head;
         STAILQ_ENTRY(hdlc) frag_ent;
     };
+    struct mbuf frame;
 } HDLC;
 
 void HDLC_dump(HDLC const *hdlc, FILE *fp, int lvl);
 
 #define HDLC_INITIALIZER(hdlc)  { \
         .nref = 1, \
-        .mbuf_frame = MBUF_INITIALIZER((hdlc).mbuf_frame), \
+        .frame = MBUF_INITIALIZER2((hdlc).frame, 0, 0, 160, 0, NULL), \
         .length = 0, \
         .DA = HDLC_ADDR_INITIALIZER((hdlc).DA), \
         .SA = HDLC_ADDR_INITIALIZER((hdlc).SA), \
@@ -316,10 +316,15 @@ enum hdlc_sess_mode {
     HDLC_MONITOR,
 };
 enum hdlc_sess_state {
-    HDLC_STATE_NDM,     /* Normal Disconnected Mode */
-    HDLC_STATE_SETUP,   /* Отправлен SNRM, ждем UA */
-    HDLC_STATE_NRM,     /* Normal Response Mode */
-    
+    HDLC_DISCONNECTED,  /* Normal Disconnected Mode */
+    HDLC_CONNECTING,    /* Отправлен SNRM, ждем UA */
+    HDLC_CONNECTED,     /* Normal Response Mode */
+    HDLC_SENDING,
+    HDLC_SENDING_WAIT,
+    HDLC_SENT,
+    HDLC_RECEIVING,
+    HDLC_RECEIVING_WAIT,
+    HDLC_RECEIVED,
 };
 typedef struct hdlc_sess {
     hdlc_addr_t client, server;

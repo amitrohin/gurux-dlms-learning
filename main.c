@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <termios.h>
+#include <signal.h>
 
 #include "foo.h"
 #include "hdlc.h"
@@ -17,24 +18,36 @@ static void usage(int code, const char *progname) __attribute__((noreturn));
 static int getnum(int *num, const char *s, int base);
 
 static char *progname;
-static struct line {
-    FILE *fp;
-#define LINE_TERMIOS_VALID  1
-    int flags;
-    int speed;
-    char dev[24];
-    struct termios tios;
-} line = {
-    .speed = 9600,
-    .dev = "/dev/cuau0",
-};
+static int serial;
+static char *dev;
+static speed_t speed;
+static IO io[1] = { IO_INITIALIZER(io[0]) };
+static HDLC_FRAMER framer[1];
+static HDLC_MUX mux[1];
+static volatile sig_atomic_t do_exit;
+static void sig_exit(int sig __attribute__((unused))) {
+    do_exit = 1;
+}
+
 
 int main(int argc, char *argv[]) {
+    STATIC_IO_CLEANUP(io[0]);
+
     progname = ({
         char *p = strrchr(argv[0], '/');
         p ? p + 1 : argv[0];
     });
 
+    do {
+        struct sigaction sa = {0};
+        sa.sa_handler = sig_exit;
+        if (sigaction(SIGINT, &sa, NULL))
+            egoto2(E0, errno, "sigaction(): SIGINT");
+        if (sigaction(SIGTERM, &sa, NULL))
+            egoto2(E0, errno, "sigaction(): SIGTERM");
+    } while (0);
+
+    serial = 0;
     static struct option opts[] = {
         {"line", required_argument, NULL, 'l'},
         {"speed", required_argument, NULL, 's'},
@@ -45,13 +58,15 @@ int main(int argc, char *argv[]) {
         if (c == -1) {
             break;
         } else if (c == 'l') {
+            serial = 1;
             char const *fmt = "%s";
             if (*optarg != '/') 
                 fmt = "/dev/%s";
-            if (snprintf(line.dev, sizeof line.dev, fmt, optarg) >= sizeof line.dev)
-                egoto(E0, "%s: line too long.", optarg);
+            if (asprintf(&dev, fmt, optarg) < 0)
+                egoto2(E0, errno, "asprintf(): %s", optarg);
         } else if (c == 's') {
-            if (getnum(&line.speed, optarg, 10))
+            speed = 0;
+            if (getnum((int *)&speed, optarg, 10))
                 goto E0;
         } else
             usage(1, progname);
@@ -59,289 +74,22 @@ int main(int argc, char *argv[]) {
     argc -= optind;
     argv += optind;
 
-#define XXX 1
+    if (serial) {
+        if (IO_init_serial(io, dev, B9600, 0))
+            goto E0;
+    } else
+        IO_init_fd(io, "stdin/stdout", 0, 0);
 
-#ifndef XXX
-    printf("%s, %d\n", line.dev, line.speed);
-
-    line.fp = fopen(line.dev, "w+");
-    if (!line.fp)
-        egoto2(E0, errno, "fopen(): %s", line.dev);
-    if (tcgetattr(fileno(line.fp), &line.tios) < 0)
-        egoto2(E0, errno, "tcgetattr(): %s", line.dev);
-    line.flags |= LINE_TERMIOS_VALID;
-    do {
-        struct termios raw = line.tios;
-        if (cfsetspeed(&raw, line.speed) < 0)
-            egoto2(E0, errno, "cfsetspeed(): %s: speed = %d", line.dev, line.speed);
-        cfmakeraw(&raw);
-        printf("MIN = %d, TIME = %d\n", raw.c_cc[VMIN], raw.c_cc[VTIME]);
-        if (tcsetattr(fileno(line.fp), TCSAFLUSH, &raw) < 0)
-            egoto2(E0, errno, "tcsetattr(): %s", line.dev);
-    } while (0);
-
-    fprintf(line.fp, "");
- 
-
-    
-
-
-    if (tcsetattr(fileno(line.fp), TCSAFLUSH, &line.tios) < 0)
-        elog2(errno, "tcsetattr(): %s", line.dev);
-    fclose(line.fp);
-#endif
-
-    /*
-    typedef struict hdlc_sess {
-        int16_t DA_upper;
-        int16_t DA_lower;
-        int16_t SA_upper;
-        int16_t SA_lower;
-        uint8_t ns;
-        uint8_t nr;
-    } HDLC_SESS;
-
-    HDLC_SESS hdlc_sess[1];
-    HDLC hdlc[1];
-    int kq;
-    struct kevent kev[2];
-
-    kq = kqueue();
-    if (kq < 0)
-        egoto2(E0, errno, "kqueue()");
-    EV_SET(&kev[0], fileno(fp), EVFILT_READ,  EV_ADD|EV_DISABLE, 0, 0, NULL);
-    EV_SET(&kev[1], fileno(fp), EVFILT_WRITE, EV_ADD|EV_DISABLE, 0, 0, NULL);
-    rc = kevent(kq, kev, sizeof kev/sizeof kev[0], kev, sizeof kev/sizeof kev[0], NULL);
-    if (rc < 0)
-        egoto2(E0, errno, "kevent()");
-    for (int i = 0; i < rc; i++)
-        if (kev[i].flags & EV_ERROR)
-            egoto2_set(E0, (int)kev[i].data, "Не получилось создать событие %s.", 
-                kev[i].filter == EVFILT_READ ? "чтения из потока" : "записи в поток");
-
-    HDLC_SESS_init2(hdlc_sess, 1, 8574, 16, -1);
-    HDLC_init(hdlc);
-
-    hdlc->DA_upper = hdlc_sess->DA_upper;
-    hdlc->DA_lower = hdlc_sess->DA_lower;
-    hdlc->SA_upper = hdlc_sess->SA_upper;
-    hdlc->SA_lower = hdlc_sess->SA_lower;
-    hdlc->fragment_bit = 0;
-    hdlc->control.type = HDLC_U;
-    hdlc->control.u.cmd = HDLC_U_SNRM;
-    hdlc->control.u.pf = 1;
-
-    if (DHLC_build_frame(hdlc, payload, payload_len))
-        egoto(E0, "DHLC_build_frame() failed.");
-
-    HDLC_dump_frame(hdlc);
-
-
-
-    buf = hdlc->frame.buf;
-    len = hdlc->frame.len;
-    while (1) {
-        if (len) {
-            size_t n = fwrite(buf, 1, len, fp);
-            buf += n;
-            len -= n;
-        }
-        if (!len)
-            if (!fflush(fp))
-                break;
-        assert(ferror(fp));
-        if (errno == EPIPE)
-            break;
-        if (errno != EAGAIN)
-            egoto2(E0, errno, "fflush()")
-        clearerr(fp);
-        EV_SET(kev, fileno(fp), EVFILT_WRITE, EV_ENABLE|EV_DISPATCH, 0, 0, NULL);
-        rc = kevent(kq, &kev[0], 1, &kev[0], 1, NULL);
-        if (rc < 0)
-            egoto2(E0, errno, "kevent()");
-        assert(rc);
-        if (kev[0].flags & EV_ERROR)
-            egoto2_set(E0, (int)kev[0].data, "Не получилось активировать событие записи в поток.");
-    }
-
-
-    HDLC_IO hdlc_io[1];
-
-    HDLC_IO_init(hdlc_io, fp);
-    HDLC_build_frame(hdlc);
-
-    HDLC_IO_send(hdlc_io, hdlc, timeout_ms);
-    while (1) {
-        rc = HDLC_IO_wait(hdlc_io);
-        if (rc < 0) {
-            if (errno == EAGAIN)
-                continue;
-            if (errno == ETIMEDWAIT)
-                ...
-            if (errno == EPIPE)
-                ...
-            ...
-        }
-        if (!rc)
-            break;
-        while (1) {
-            HDLC *p = HDLC_IO_get_hdlc(hdlc_io);
-            if (!p)
-                break;
-            DHLC_dump_frame(p);
-        }
-    }
-
-    HDLC_IO_recv(hdlc_io, timeout_ms);
-    while (1) {
-        rc = HDLC_IO_wait(hdlc_io);
-        if (rc < 0) {
-            if (errno == EAGAIN)
-                continue;
-            if (errno == ETIMEDWAIT)
-                ...
-            if (errno == EPIPE)
-                ...
-            ...
-        }
-        if (!rc)
-            break;
-        while (1) {
-            HDLC *p = HDLC_IO_get_hdlc(hdlc_io);
-            if (!p)
-                break;
-            DHLC_dump_frame(p);
-        }
-        
-    }
-    
-
-    0. timeout = 0 (нет ожидания)
-    1. вычитываем принятые пакеты.
-    2. пытаемся отправить.
-        если ушло все - завершаемся.
-        если нет 
-
-
-    struct pollfd pfd[1] = {{.fd = fileno(fp), .events = POLLIN, .revents = 0}};
-
-    buf = hdlc->frame.buf;
-    len = hdlc->frame.len;
-    while (1) {
-        if (len) {
-            size_t n = fwrite(buf, 1, len, fp);
-            buf += n;
-            len -= n;
-        }
-        if (!len)
-            if (!fflush(fp))
-                break;
-        assert(ferror(fp));
-        if (errno == EPIPE)
-            break;
-        if (errno != EAGAIN)
-            egoto2(E0, errno, "fflush()")
-        clearerr(fp);
-
-        pfd[0].events |= POLLOUT;
-        while (1) {
-            rc = poll(pfd, 1, timeout_ms);
-            if (rc < 0)
-                if (errno == EINTR)
-                    
-                egoto2(E0, errno, "poll()");
-            
-        }
-        
-    }
-
-    HDLC_fini(hdlc);
-    HDLC_SESS_fini(hdlc_sess);
-
-
-
-    IO io[1];
-    HDLC_FRAMER framer[1];
-    HDLC_SESS sess[1];
-    ...
-    HDLC_SESS_init(
-        sess,
-        HDLC_CLIENT,
-        HDLC_ADDR_1B(16),       // локальный адрес
-        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
-    )
-    #if 0
-    // В случае сервера и монитора, сессии создаются автоматически внутри HDLC_MUX
-    sess = HDLC_SESS_create(
-        HDLC_SERVER,            // или HDLC_MONITOR в случае монитора
-        HDLC_ADDR_1B(16),       // локальный адрес
-        HDLC_ADDR_4B(1, 8574)   // удаленный адрес
-    )
-    #endif
-    ...
-    while (1) {
-        int f_rc = HDLC_FRAMER_update(framer, io);
-        if (f_rc < 0)
-            egoto2(E0, errno, "HDLC_FRAMER_update() failed.");
-        else if (!f_rc)
-            break;
-        else if (f_rc == 1) {
-            HDLC_AUTOPTR(hdlc);
-
-            hdlc = HDLC_FRAMER_get_hdlc(framer);
-            HDLC_dump_frame(hdlc);
-            HDLC_FRAMER_reset(framer);  // после этого framer готов читать следующий пакет
-            HDLC_detach(hdlc);
-            hdlc = NULL;
-
-            // Тут подразумевается, что HDLC_SESS_update()
-            s_rc = HDLC_SESS_update(sess, hdlc);
-
-            if (s_rc < 0) {
-                if (errno == EAGAIN) {
-                    // Пакет в sess->hdlc не собран полностью (не все
-                    // фрагменты получены), и право на передачу не передано.
-                    continue;
-                }
-                egoto2(E0, errno, "HDLC_SESS_update() failed.");
-            } else if (!s_rc) {
-                // изменилось состояние сессии
-                if (sess->state == HDLC_STATE_NDM)
-                    break;
-                continue;
-            } else if (s_rc == 1) {
-                // пакет принят (возможно был собран из фрагментов
-                // удаленная сторона передала токен, мы должны что-то отправить
-                hdlc = HDLC_SESS_get_hdlc(sess);
-                if (!HDLC_is_complete(hdlc)) {
-                    HDLC_AUTOPTR(hdlc_rr);
-                    hdlc_rr = HDLC_SESS_build_RR(sess);
-                    HDLC_send(hdlc_rr);
-                    continue;
-                }
-                ...
-            }
-        } else
-            panic("Internal error");
-    }
-    ...
-    */
-
-
-
-
-    static IO io[1];
-    static HDLC_FRAMER framer[1];
-    static HDLC_MUX mux[1];
-
-    IO_init(io, dup(STDIN_FILENO));
     HDLC_FRAMER_init(framer);
     HDLC_MUX_init(mux);
 
-    while (1) {
+    while (!do_exit) {
         int rc = HDLC_FRAMER_update(framer, io);
-        if (rc < 0)
+        if (rc < 0) {
+            if (errno == EINTR)
+                continue;
             egoto2(E0, errno, "HDLC_FRAMER_update() failed.");
+        }
         if (!rc)
             break;
         if (rc == 1) {
@@ -352,9 +100,7 @@ int main(int argc, char *argv[]) {
             assert(hdlc);
             /* HDLC_dump_frame(hdlc); */
 
-            fprintf(stdout, "[1] hdlc = ");
-            HDLC_dump(hdlc, stdout, 0);
-            fprintf(stdout, "\n");
+            /* fprintf(stdout, "[1] hdlc = "); HDLC_dump(hdlc, stdout, 0); fprintf(stdout, "\n"); */
 
             HDLC_FRAMER_reset(framer);
 
@@ -417,7 +163,7 @@ int main(int argc, char *argv[]) {
                      *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
                      *    DM, FRMR) LLC-заголовка нет.
                      */
-                    uint8_t *p = hdlc->frame.buf + hdlc->payload_offset;
+                    uint8_t *p = MBUF_data(&hdlc->frame) + hdlc->payload_offset;
                     if (hdlc->control.type == HDLC_I) {
                         if (hdlc->payload_len < 3)
                             /* [!] маленький пакет по которому нельзя построить
@@ -480,95 +226,43 @@ int main(int argc, char *argv[]) {
                         }
                     }
                 }
-
-#if 0
-                sess = HDLC_SESS_create();
+                sess = HDLC_SESS_create(HDLC_MONITOR, client, server);
                 if (!sess)
-                    egoto2(E1, errno, "HDLC_SESS_create() failed.");
-                sess->client = client;
-                sess->server = server;
-                sess->hdlc = HDLC_attach(hdlc);
+                    egoto2(E0, errno, "HDLC_SESS_create() failed.");
 
-
-
-                    case HDLC_S:
-                        break;
-                    case HDLC_U:
-                        if (hdlc->control.u.cmd == HDLC_U_UI)
-                            expect_llc = 1;
-                        break;
-                }
-
-                if (expect_llc) {
-                    /* DSAP - Destination Link Service Access Point */
-                    llc_dsap = -1;
-                    if (p[0] != 0xe6)
-                        egoto2_set(E0, EBADMSG, "Недопустимое значение "
-                            "Destination LSAP: 0x%02x (Должно всегда быть "
-                            "0xe6).", p[0]);
-                    llc_dsap = p[0];
-
-                    /* SSAP - Source Link Service Access Point */
-                    /* 0xe6 - request, 0xe7 - response */
-                    llc_ssap = -1;
-                    if (p[1] == 0e6)
-                        hdlc->llc_ssap = p[1];
-                    else if (p[1] == 0xe7)
-                        hdlc->llc_ssap = p[1];
-                    else
-                        egoto2_set(E0, EBADMSG, "Недопустимое значение "
-                            "Source LSAP: 0x%02x (Должно быть 0xe6 или "
-                            "0xe7).", p[1]);
-
-                    llc_control = -1;
-                    if (p[2] != 0)
-                        egoto2_set("LLC Quality/Control байт всегда должен "
-                            "быть 0, но получен 0x%02x.", p[2]);
-                    llc_control = p[2];
-
-                    hdlc->llc_dsap = llc_dsap;
-                    hdlc->llc_ssap = llc_ssap;
-                    hdlc->llc_control = llc_control;
-                } else if (!hdlc->fragment_bit)
-
-                /* XXX */
-                DHLC_MUX_set(hdlc_mux, sess);
-#endif
+                log("--> New hdlc session:");
+                fprintf(stdout, "sess = "); HDLC_SESS_dump(sess, stdout, 0); fprintf(stdout, "\n");
+                HDLC_MUX_set_sess(mux, sess);
+            } else {
+                log("--> Found hdlc session:");
+                fprintf(stdout, "sess = "); HDLC_SESS_dump(sess, stdout, 0); fprintf(stdout, "\n");
             }
+            assert(sess);
 
-            fprintf(stdout, "[2] hdlc = ");
-            HDLC_dump(hdlc, stdout, 0);
-            fprintf(stdout, "\n");
+            int hsu_rc = HDLC_SESS_update(sess, hdlc);
+            if (hsu_rc < 0)
+                elog("HDLC_SESS_update() failed");
 
-
-#if 0
-            int rc = HDLC_SESS_update(sess, hdlc);
-            if (rc < 0)
-                egoto2(E0, errno, "HDLC_SESS_update() failed.");
-            if (!rc)
-                ...
-            
-            // HDLC_SESS_detach(sess);
-#endif
-        }
+        } /* rc == 1 */
     }
     HDLC_FRAMER_fini(framer);
     HDLC_MUX_fini(mux);
-    IO_fini(io);
+    if ((io->flags & IO_SERIAL) && (io->flags & IO_TERMIOS_VALID)) {
+        if (tcsetattr(io->fd, TCSAFLUSH, &io->tios) < 0) {
+            /* [!] при ошибке повторно вызовется в cleanup с TCSANOW */
+            elog2(errno, "tcsetattr(TCSAFLUSH): %s", io->dev);
+        } else
+            io->flags &= ~IO_TERMIOS_VALID;
+    }
+    if (dev)
+        free(dev);
     return 0;
 
 E0: 
     HDLC_FRAMER_fini(framer);
     HDLC_MUX_fini(mux);
-    IO_fini(io);
-
-#ifndef XXX
-    if (line.flags & LINE_TERMIOS_VALID)
-        if (tcsetattr(fileno(line.fp), TCSAFLUSH, &line.tios) < 0)
-            elog2(errno, "tcsetattr(): %s", line.dev);
-    if (line.fp)
-        fclose(line.fp);
-#endif
+    if (dev)
+        free(dev);
     return -1;
 }
 
