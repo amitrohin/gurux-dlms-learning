@@ -329,13 +329,13 @@ enum hdlc_sess_state {
 typedef struct hdlc_sess {
     hdlc_addr_t client, server;
     int nref;
-    int8_t vs, vr;
+    int8_t vs, vr;  /* HDLC_CLIENT, HDLC_MONITOR - client vs/vr,
+                     * HDLC_SERVER - server vs/vr */
     HDLC_XID_PARAMS xid_params;
     LIST_ENTRY(hdlc_sess) mux_ent;
     enum hdlc_sess_mode mode;
     enum hdlc_sess_state state;
-    HDLC *hdlc_c2s;     /* server, monitor */
-    HDLC *hdlc_s2c;     /* client, monitor */
+    HDLC *hdlc_c2s, *hdlc_s2c;
 } HDLC_SESS;
 
 void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,

@@ -789,22 +789,110 @@ extern inline void HDLC_SESS_AUTOPTR_cleanup(HDLC_SESS **sess);
 extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
 
 
-/* -1  - системная ошибка.
+#define HDLC_C2S    0
+#define HDLC_S2C    1
+
+int HDLC_SESS_get_frame_path(HDLC_SESS *sess, HDLC *hdlc) {
+    if (hdlc_addr_eq(sess->client, hdlc->SA) && hdlc_addr_eq(sess->server, hdlc->DA)) {
+        return HDLC_C2S;
+    } else if (hdlc_addr_eq(sess->client, hdlc->DA) && hdlc_addr_eq(sess->server, hdlc->SA)) {
+        return HDLC_S2C;
+    }
+    panic("Пакет не попадает в сессию.");
+}
+
+int HDLC_SESS_frame_in_win_tx(HDLC_SESS *sess, HDLC *hdlc) {
+    
+
+    a = ns - win_tx;
+    b = ns;
+    if ( < x && x <= b)
+        return 1;
+    a += 7;
+    b += 7;
+    ns - win_tx < x && x <= ns
+    ns - win_rx + range < x && x <= ns + range
+}
+
+int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
+    HDLC *last;
+    switch (sess->mode) {
+        case HDLC_CLIENT:
+        case HDLC_MONITOR:
+            if (hdlc->control.type != HDLC_I)
+                eret2_set(-1, EINVAL, "Не поддерживается сборка только фрагментированных i-фреймов.");
+            if (frame_path == HDLC_C2S) {
+                assert(sess->hdlc_c2s->control.type == HDLC_I);
+                assert(sess->hdlc_c2s->fragment_bit);
+                assert(sess->hdlc_c2s->fragment_1st);
+                last = STAILQ_LAST(&sess->hdlc_c2s->frag_head, hdlc, frag_ent);
+                if (!last) {
+                    last = sess->hdlc_c2s;
+                if (!last->fragment_bit)
+                    panic("В сессии остался собранный не обработанный пакет.");
+                assert(last->control.i.ns + 1 != sess->vs);
+                if (sess->control.i.ns != sess->vs)
+                    if (!HDLC_SESS_frame_in_win_tx(last->control.i.ns))
+                        eret2_ ...
+            }
+            break;
+        case HDLC_SERVER:
+            ...
+    }
+}
+
+/* HDLC_SESS_update() - процедура обработки пакетов для соединения.
+ *
+ * -1  - системная ошибка.
  *       [!] особенно интересны EAGAIN и EINTR.
  *  0  - никакой обработки не требуется.
  *  1  - состояние сессии изменилось, нужно обработать и сдвинуть,
  *       если нужно состояние.
  */
 int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
-    if (hdlc_addr_eq(sess->client, hdlc->SA) && hdlc_addr_eq(sess->server, hdlc->DA))
-        direct = C2S;
-    else if (hdlc_addr_eq(sess->client, hdlc->DA) && hdlc_addr_eq(sess->server, hdlc->SA))
-        direct = S2C;
-    else
-        panic("Пакет не попадает в текущую сессию.");
+    int rc, frame_path;
+
+    frame_path = HDLC_SESS_get_frame_path(sess, hdlc);
     switch (sess->state) {
         HDLC_DISCONNECTED:
-            
+            if (sess->mode == HDLC_MONITOR) {
+                switch (hdlc->control.type) {
+                    case HDLC_I:
+                        if (frame_path == HDLC_C2S) {
+                            if (!sess->hdlc_c2s) {
+                                sess->hdlc_c2s = HDLC_attach(hdlc);
+                                sess->vs = hdlc.control.i.ns + 1;
+                                sess->vr = hdlc.control.i.nr;
+                            } else {
+                                /* Если в сессии хранится пакет, значит его ещё не
+                                 * обработали из-за его фрагментации.
+                                 */
+                                if (!sess->hdlc_c2s->fragment_bit)
+                                    panic("Ожидалось, что в сессии хранится ещё "
+                                        "не полностью собранный hdlc фрейм.");
+                                int ha_rc = HDLC_SESS_reassemble(sess, hdlc, frame_path);
+                                if (ha_rc < 0)
+                                    eret(-1, "HDLC_assemble() failed");
+                                
+                            }
+                        } else {
+                            if (!sess->hdlc_s2c) {
+                                sess->hdlc_s2c = HDLC_attach(hdlc);
+                                sess->vs = hdlc.control.i.nr;
+                                sess->vr = hdlc.control.i.ns + 1;
+                            }
+                            
+                        }
+
+                        break;    
+                    case HDLC_S:
+                        break;
+                    case HDLC_U:
+                        break;
+                }
+            } else if (sess->mode == HDLC_CLIENT) {
+            }
+            break;
         HDLC_CONNECTING:
         HDLC_CONNECTED:
         HDLC_SENDING:
@@ -814,6 +902,8 @@ int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
         HDLC_RECEIVING_WAIT:
         HDLC_RECEIVED:
     }
+
+    return rc;
 }
 
 
