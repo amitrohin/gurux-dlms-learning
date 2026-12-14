@@ -568,6 +568,72 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 E0: return -1;
 }
 
+int HDLC_parse_llc(HDLC *hdlc, char *emsg, size_t size) {
+    /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
+     *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
+     *    последующих сегментах той же цепочки LLC-заголовка уже нет.
+     * 2. S-frame: LLC-заголовка нет никогда (у этих кадров вообще
+     *    отсутствует информационное поле).
+     * 3. U-frame: LLC-заголовок есть только в кадрах типа UI
+     *    (Unnumbered Information, байт Control = 0x03 или 0x13 с
+     *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
+     *    DM, FRMR) LLC-заголовка нет.
+     */
+    uint8_t *p = MBUF_data(&hdlc->frame) + hdlc->payload_offset;
+    if (hdlc->control.type == HDLC_I || (hdlc->control.type == HDLC_U &&
+             hdlc->control.u.cmd == HDLC_U_UI))
+    {
+        if (hdlc->payload_len < 3)
+            /* [!] маленький пакет по которому нельзя построить
+             * сессию, т.к. не понятно кто клиент, а кто сервер.
+             */
+            continue;
+        /* DSAP - Destination Link Service Access Point */
+        llc_dsap = -1;
+        if (p[0] != 0xe6) {
+            if (emsg)
+                snprintf(emsg, size, "Недопустимое значение "
+                    "Destination LSAP: 0x%02x (Должно всегда быть "
+                    "0xe6).", p[0]);
+            errno = EBADMSG;
+            return -1;
+        }
+        llc_dsap = p[0];
+
+        /* SSAP - Source Link Service Access Point */
+        /* 0xe6 - request, 0xe7 - response */
+        llc_ssap = -1;
+        if (p[1] != 0xe6 && p1 != 0xe7) {
+            if (emsg)
+                snprintf(emsg, size, "Недопустимое значение Source LSAP: "
+                    "0x%02x (Должно быть 0xe6 или 0x7e).", p[0]);
+            errno = EBADMSG;
+            return -1;
+        }
+        llc_ssap = p[1];
+
+        llc_control = -1;
+        if (p[2] != 0) {
+            if (emsg) {
+                snprintf(emsg, size, "LLC Quality/Control байт всегда должен "
+                    "быть 0, но получен 0x%02x.", p[2]);
+            errno = EBSDMSG;
+            return -1;
+        }
+        llc_control = p[2];
+
+        hdlc->llc_dsap = llc_dsap;
+        hdlc->llc_ssap = llc_ssap;
+        hdlc->llc_control = llc_control;
+    } else {
+        if (emsg)
+            snprintf(emsg, size, "В этом hdlc кадре не может быть "
+                "заголовка llc.");
+        errno = EBADMSG;
+        return -1;
+    }
+    return 0;
+}
 
 #define HDLC_XID_FORMAT_ID          0x81
 #define HDLC_XID_GROUP_ID           0x80
@@ -801,10 +867,50 @@ int HDLC_SESS_get_frame_path(HDLC_SESS *sess, HDLC *hdlc) {
     panic("Пакет не попадает в сессию.");
 }
 
-int HDLC_SESS_frame_in_win_tx(HDLC_SESS *sess, HDLC *hdlc) {
-    
+#if 0
+    /* Сколько кадров уже отправлено и висит без подтверждения (0..7) */
+    uint8_t unacked = (vs - va) & 0x07;
+    if (unacked > win_size_tx)
+        eret2_set(-1, EBAGMSG, "В буфере не может быть %u кадров (больше, "
+            "чем %u (win_size_tx).", unacked, win_size_tx);
+    /* Смещение пришедшего ns относительно самого старого "
+     * "неподтвержденного (va).
+     */
+    uint8_t offset = (ns - va) & 0x07;
+    /* Индекс кадра внутри окна (0 .. win_size_tx - 1)? */
+    if (offset >= win_size_tx)
+        eret2_set(-1, EBADMSG, "offset=%u: Выход за предел согласованного "
+            "окна %u (win_size_tx).", offset, win_size_tx); 
+    /* ns может быть либо очередным новым кадром (offset == unacked),
+     * либо повторной передачей уже отправленного (offset < unacked)
+    if (offset > unacked)
+        eret2_set(-1, EBADMSG, "offset=%u: Выход за предел согласованного "
+            "окна %u (win_size_tx).", offset, win_size_tx); 
+    return 0;
+#endif
 
-    a = ns - win_tx;
+
+int HDLC_SESS_frame_in_win_tx(HDLC_SESS *sess, HDLC *hdlc) {
+    int a, b;
+
+    switch (hdlc->control.type) {
+        case HDLC_I:
+            b = sess->vs;
+            a = b - sess.xid_params.win_size_tx;
+            n = hdlc->control.i.ns;
+            return ((a < n && n <= b) || (a + WIN_SIZE_MAX < n && n <= b + WIN_SIZE_MAX));
+
+        case HDLC_S:
+            if (hdlc->control.s.cmd == HDLC_S_RR) {
+            } else if (hdlc->control.s.cmd == HDLC_S_RNR) {
+            } else
+                eret2_set(-1, EINVAL, "");
+    }
+    ns = 
+
+    a = sess->control.i.ns - sess->xid_params.win_size_tx;
+    b = sess->control.i.ns;
+
     b = ns;
     if ( < x && x <= b)
         return 1;
@@ -814,28 +920,41 @@ int HDLC_SESS_frame_in_win_tx(HDLC_SESS *sess, HDLC *hdlc) {
     ns - win_rx + range < x && x <= ns + range
 }
 
+/* -1 - системная ошибка
+ *  0 - кадр собрался
+ *  1 - кадр не собирается, передан i-frame, который не может быть
+ *      продолжением.
+ */
 int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
     HDLC *last;
     switch (sess->mode) {
-        case HDLC_CLIENT:
         case HDLC_MONITOR:
             if (hdlc->control.type != HDLC_I)
-                eret2_set(-1, EINVAL, "Не поддерживается сборка только фрагментированных i-фреймов.");
+                eret2_set(-1, EINVAL, "Фрагментированными могут быть только i-фреймы.");
             if (frame_path == HDLC_C2S) {
-                assert(sess->hdlc_c2s->control.type == HDLC_I);
-                assert(sess->hdlc_c2s->fragment_bit);
-                assert(sess->hdlc_c2s->fragment_1st);
-                last = STAILQ_LAST(&sess->hdlc_c2s->frag_head, hdlc, frag_ent);
-                if (!last) {
-                    last = sess->hdlc_c2s;
-                if (!last->fragment_bit)
-                    panic("В сессии остался собранный не обработанный пакет.");
-                assert(last->control.i.ns + 1 != sess->vs);
-                if (sess->control.i.ns != sess->vs)
-                    if (!HDLC_SESS_frame_in_win_tx(last->control.i.ns))
-                        eret2_ ...
+                sess_hdlc = STAILQ_LAST(&sess->m.hdlc[0], hdlc, ent);
+                if (!sess_hdlc) {
+                    if (hdlc->control.i.ns == sess->m.vs[0])
+                        if (hdlc->llc_dsap == -1)
+                            HDLC_llc_parse(hdlc)
+                        STAILQ_INSERT_HEAD(sess->m.hdlc[0], hdlc, ent);
+                    return 0;
+                }
+
+                assert(sess->m.hdlc_head[0]->control.type == HDLC_I);
+                assert(sess->m.hdlc[0]->fragment_bit);
+                assert(sess->m.hdlc[0]->fragment_1st);
+                frag_last = STAILQ_LAST(&sess->m.hdlc[0]->frag_head, hdlc, frag_ent);
+                if (!frag_last) {
+                    frag_last = sess->m.hdlc[0];
+                if (!frag_last->fragment_bit)
+                    panic("В сессии остался собранный необработанный пакет.");
+                if (hdlc->control.i.ns != sess->m.vs[0])
+                    STAILQ_INSERT_TAIL(sess->);
+                    egoto2_set(-1, EBADMSG, "");
             }
             break;
+        case HDLC_CLIENT:
         case HDLC_SERVER:
             ...
     }

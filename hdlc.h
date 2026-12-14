@@ -203,7 +203,7 @@ inline void HDLC_AUTOADDR_cleanup(HDLC (*hdlc)[1]) {
     HDLC addr[1] = {HDLC_INITIALIZER(addr[0])}
 
 int HDLC_is_complete(HDLC *hdlc);
-
+int HDLC_parse_llc(HDLC *hdlc, char *emsg, size_t size);
 
 enum hdlc_framer_state {
     HDLC_Initial,           /* состояние перед чтением данных */
@@ -311,9 +311,9 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
  *     V(R) - 1).
  */
 enum hdlc_sess_mode {
+    HDLC_MONITOR,
     HDLC_CLIENT,
     HDLC_SERVER,
-    HDLC_MONITOR,
 };
 enum hdlc_sess_state {
     HDLC_DISCONNECTED,  /* Normal Disconnected Mode */
@@ -327,15 +327,24 @@ enum hdlc_sess_state {
     HDLC_RECEIVED,
 };
 typedef struct hdlc_sess {
-    hdlc_addr_t client, server;
     int nref;
-    int8_t vs, vr;  /* HDLC_CLIENT, HDLC_MONITOR - client vs/vr,
-                     * HDLC_SERVER - server vs/vr */
+    hdlc_addr_t client, server;
+    union {
+        struct {
+            int8_t vs[2], vr[2];
+            STAILQ_HEAD(, HDLC) hdlc_head[2];
+        } m;
+        struct {
+            uint8_t va, vs, vr;
+        } c;
+        struct {
+            uint8_t va, vs, vr;
+        } s;
+    };
     HDLC_XID_PARAMS xid_params;
     LIST_ENTRY(hdlc_sess) mux_ent;
     enum hdlc_sess_mode mode;
     enum hdlc_sess_state state;
-    HDLC *hdlc_c2s, *hdlc_s2c;
 } HDLC_SESS;
 
 void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,

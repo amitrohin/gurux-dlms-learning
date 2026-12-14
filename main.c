@@ -153,77 +153,34 @@ int main(int argc, char *argv[]) {
                     server = hdlc->SA;
                     client = hdlc->DA;
                 } else {
-                    /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
-                     *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
-                     *    последующих сегментах той же цепочки LLC-заголовка уже нет.
-                     * 2. S-frame: LLC-заголовка нет никогда (у этих кадров вообще
-                     *    отсутствует информационное поле).
-                     * 3. U-frame: LLC-заголовок есть только в кадрах типа UI
-                     *    (Unnumbered Information, байт Control = 0x03 или 0x13 с
-                     *    учетом P/F-бита). Во всех остальных U-frame (SNRM, UA, DISC,
-                     *    DM, FRMR) LLC-заголовка нет.
-                     */
-                    uint8_t *p = MBUF_data(&hdlc->frame) + hdlc->payload_offset;
-                    if (hdlc->control.type == HDLC_I) {
-                        if (hdlc->payload_len < 3)
-                            /* [!] маленький пакет по которому нельзя построить
-                             * сессию, т.к. не понятно кто клиент, а кто сервер.
-                             */
-                            continue;
-                        /* DSAP - Destination Link Service Access Point */
-                        llc_dsap = -1;
-                        if (p[0] != 0xe6) {
-                            elog("Недопустимое значение "
-                                "Destination LSAP: 0x%02x (Должно всегда быть "
-                                "0xe6).", p[0]);
-                            continue;
-                        }
-                        llc_dsap = p[0];
-
-                        /* SSAP - Source Link Service Access Point */
-                        /* 0xe6 - request, 0xe7 - response */
-                        llc_ssap = -1;
-                        if (p[1] == 0xe6) {
-                            hdlc->llc_ssap = p[1];
-                            client = hdlc->SA;
-                            server = hdlc->DA;
-                        } else if (p[1] == 0xe7) {
-                            hdlc->llc_ssap = p[1];
-                            client = hdlc->DA;
-                            server = hdlc->SA;
+                    if (HDLC_parse_llc(hdlc, NULL, 0) < 0) {
+                        if (hdlc->control.type == HDLC_U) {
+                            switch (hdlc->control.u.cmd) {
+                                case HDLC_U_SNRM:   // Set Normal Response Mode
+                                case HDLC_U_DISC:   // Disconnect
+                                    client = hdlc->SA;
+                                    server = hdlc->DA;
+                                    break;
+                                case HDLC_U_UA:     // Unnumbered Acknowledge
+                                case HDLC_U_DM:     // Disconnected Mode
+                                case HDLC_U_FRMR:   // Frame Reject
+                                    client = hdlc->DA;
+                                    server = hdlc->SA;
+                                    break;
+                                default:
+                                    continue;
+                            }
                         } else
                             continue;
-
-                        llc_control = -1;
-                        if (p[2] != 0) {
-                            elog("LLC Quality/Control байт всегда должен "
-                                "быть 0, но получен 0x%02x.", p[2]);
-                            continue;
-                        }
-                        llc_control = p[2];
-
-                        hdlc->llc_dsap = llc_dsap;
-                        hdlc->llc_ssap = llc_ssap;
-                        hdlc->llc_control = llc_control;
-                    } else if (hdlc->control.type == HDLC_U) {
-                        switch (hdlc->control.u.cmd) {
-                            case HDLC_U_SNRM:   // Set Normal Response Mode
-                            case HDLC_U_DISC:   // Disconnect
-                            case HDLC_U_SIM:    // Set Initialization Mode (редко)
-                                client = hdlc->SA;
-                                server = hdlc->DA;
-                                break;
-                            case HDLC_U_UA:     // Unnumbered Acknowledge
-                            case HDLC_U_DM:     // Disconnected Mode
-                            case HDLC_U_FRMR:   // Frame Reject
-                            //case HDLC_U_RD:     // Request Disconnect
-                            //case HDLC_U_RIM:    // Request Initialization Mode
-                                client = hdlc->DA;
-                                server = hdlc->SA;
-                                break;
-                            default:
-                                continue;
-                        }
+                    }
+                    assert(hdlc->llc_dsap == 0xe6);
+                    assert(hdlc->llc_ssap == 0xe6 || hdlc->llc_ssap == 0xe7);
+                    if (hdlc->llc_ssap == 0xe6) {
+                        client = hdlc->SA;
+                        server = hdlc->DA;
+                    } else {
+                        client = hdlc->SA;
+                        server = hdlc->DA;
                     }
                 }
                 sess = HDLC_SESS_create(HDLC_MONITOR, client, server);
