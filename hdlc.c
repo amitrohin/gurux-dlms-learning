@@ -858,13 +858,12 @@ extern inline void HDLC_SESS_AUTOADDR_cleanup(HDLC_SESS (*sess)[1]);
 #define HDLC_C2S    0
 #define HDLC_S2C    1
 
-int HDLC_SESS_get_frame_path(HDLC_SESS *sess, HDLC *hdlc) {
-    if (hdlc_addr_eq(sess->client, hdlc->SA) && hdlc_addr_eq(sess->server, hdlc->DA)) {
+int HDLC_get_frame_path(HDLC *hdlc, HDLC_SESS *sess) {
+    if (hdlc_addr_eq(sess->client, hdlc->SA) && hdlc_addr_eq(sess->server, hdlc->DA))
         return HDLC_C2S;
-    } else if (hdlc_addr_eq(sess->client, hdlc->DA) && hdlc_addr_eq(sess->server, hdlc->SA)) {
+    else if (hdlc_addr_eq(sess->client, hdlc->DA) && hdlc_addr_eq(sess->server, hdlc->SA))
         return HDLC_S2C;
-    }
-    panic("Пакет не попадает в сессию.");
+    eret2_set(-1, EINVAL, "Пакет hdlc не попадает в сессию.");
 }
 
 #if 0
@@ -971,7 +970,7 @@ int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
 int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
     int rc, frame_path;
 
-    frame_path = HDLC_SESS_get_frame_path(sess, hdlc);
+    frame_path = HDLC_get_frame_path(hdlc, sess);
     switch (sess->state) {
         HDLC_DISCONNECTED:
             if (sess->mode == HDLC_MONITOR) {
