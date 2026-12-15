@@ -1,0 +1,519 @@
+diff --git a/devel/aarch64-none-elf-gcc/Makefile b/devel/aarch64-none-elf-gcc/Makefile
+index 5fe4f53e7..f0b5443c7 100644
+--- a/devel/aarch64-none-elf-gcc/Makefile
++++ b/devel/aarch64-none-elf-gcc/Makefile
+@@ -41,10 +41,16 @@ CONFIGURE_ARGS+=--target=${GCC_TARGET} --disable-nls --enable-languages=c,c++ \
+ 		--with-pkgversion="FreeBSD Ports Collection for ${PKGNAMEPREFIX:C/-//g}" \
+ 		--with-system-zlib \
+ 		--with-gxx-include-dir=/usr/include/c++/v1/ \
+-		--with-sysroot="/" \
+ 		--with-as=${LOCALBASE}/bin/${GCC_TARGET}-as \
+ 		--with-ld=${LOCALBASE}/bin/${GCC_TARGET}-ld
+ 
++SYSROOT?= 	/
++.if !empty(SYSROOT)
++CONFIGURE_ARGS+= --with-sysroot="${SYSROOT}"
++.else
++CONFIGURE_ARGS+= --with-newlib
++.endif
++
+ # U-Boot requires libgcc, crossbuild and install it along with the compiler.
+ ALL_TARGET=	all-gcc all-target-libgcc
+ INSTALL_TARGET=	install-gcc install-target-libgcc
+diff --git a/devel/arm-none-eabi-gcc/Makefile b/devel/arm-none-eabi-gcc/Makefile
+index 7221a135c..1af02b51f 100644
+--- a/devel/arm-none-eabi-gcc/Makefile
++++ b/devel/arm-none-eabi-gcc/Makefile
+@@ -23,6 +23,7 @@ ML_CORTEXRM_DESC=	Multilib configuration optimized for Cortex-M/R
+ # building libstdcxx would require a two-stage process
+ CONFIGURE_ARGS=	--disable-libstdcxx \
+ 	--without-headers
++MAKE_ARGS+= STMP_FIXINC=""
+ 
+ .include <bsd.port.options.mk>
+ 
+@@ -49,4 +50,9 @@ SUB_LIST+=		ML_DEFAULT="@comment " ML_CORTEX="" ML_CORTEXA="@comment " ML_CORTEX
+ 
+ MASTERDIR=	${.CURDIR}/../aarch64-none-elf-gcc
+ 
++# /usr/local/arm-none-eabi
++SYSROOT=
++CONFIGURE_ARGS+= --disable-gcov
++#PLIST := ${.CURDIR}/pkg-plist
++
+ .include "${MASTERDIR}/Makefile"
+diff --git a/devel/arm-none-eabi-gcc/pkg-plist b/devel/arm-none-eabi-gcc/pkg-plist
+index ebc2a730b..e6d2a28fa 100644
+--- a/devel/arm-none-eabi-gcc/pkg-plist
++++ b/devel/arm-none-eabi-gcc/pkg-plist
+@@ -6,52 +6,34 @@ bin/%%GCC_TARGET%%-gcc-%%GCC_VERSION%%
+ bin/%%GCC_TARGET%%-gcc-ar
+ bin/%%GCC_TARGET%%-gcc-nm
+ bin/%%GCC_TARGET%%-gcc-ranlib
+-bin/%%GCC_TARGET%%-gcov
+-bin/%%GCC_TARGET%%-gcov-dump
+-bin/%%GCC_TARGET%%-gcov-tool
+ bin/%%GCC_TARGET%%-lto-dump
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/crtbegin.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/crtend.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/crtfastmath.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/crti.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/crtn.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/libgcc.a
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/autofp/v5te/fpu/libgcov.a
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtbegin.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtend.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtfastmath.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crti.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtn.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/libgcc.a
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/libgcov.a
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtbegin.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtend.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtfastmath.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crti.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtn.o
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/libgcc.a
+-%%ML_CORTEX%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/libgcov.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/arm/v5te/softfp/libgcc.a
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/crtbegin.o
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/crtend.o
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/crtfastmath.o
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/crti.o
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/crtn.o
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/README
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/limits.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/stddef.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/stdio.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/stdlib.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/sys/types.h
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/README
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/syslimits.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/unistd.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include-fixed/wchar.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_acle.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_bf16.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_cde.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_cmse.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_fp16.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_mve.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_mve_types.h
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_mve.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/arm_neon.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/float.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/gcov.h
+@@ -72,12 +54,11 @@ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/unwind.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/include/varargs.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/fixinc_list
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/gsyslimits.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/include/README
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/include/limits.h
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/include/README
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/macro_list
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/install-tools/mkheaders.conf
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/libgcc.a
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/libgcov.a
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/gtype.state
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/ada/gcc-interface/ada-tree.def
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/addresses.h
+@@ -352,8 +333,8 @@ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/opts-diagnostic.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/opts.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/ordered-hash-map.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/output.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/pass-instances.def
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/pass_manager.h
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/pass-instances.def
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/passes.def
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/plugin-api.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/plugin-version.h
+@@ -437,9 +418,9 @@ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/target.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/targhooks.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/timevar.def
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/timevar.h
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/tm_p.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/tm-preds.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/tm.h
+-lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/tm_p.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/toplev.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/tracer.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/trans-mem.h
+@@ -527,237 +508,126 @@ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/wide-int-print.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/wide-int.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/xcoff.h
+ lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/include/xcoffout.h
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/crtbegin.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/crtend.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/crtfastmath.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/crti.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/crtn.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/libgcc.a
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/autofp/v7/fpu/libgcov.a
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/crtbegin.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/crtend.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/crtfastmath.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/crti.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/crtn.o
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/libgcc.a
+-%%ML_DEFAULT%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/hard/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+fp/softfp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/hard/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a+simd/softfp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-a/nofp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/hard/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7ve+simd/softfp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/hard/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a+simd/softfp/libgcov.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/crtbegin.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/crtend.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/crtfastmath.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/crti.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/crtn.o
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/libgcc.a
+-%%ML_CORTEXA%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-a/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/libgcov.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtbegin.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtend.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtfastmath.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crti.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtn.o
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/libgcc.a
+-%%ML_CORTEXRM%%lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/libgcov.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v6-m/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-m/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7-r+fp.sp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7+fp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+dp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v7e-m+fp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.base/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main/nofp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+dp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/hard/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8-m.main+fp/softfp/libgcc.a
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/crtbegin.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/crtend.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/crtfastmath.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/crti.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/crtn.o
++lib/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/thumb/v8.1-m.main+mve/hard/libgcc.a
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/cc1
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/cc1plus
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/collect2
+@@ -769,6 +639,10 @@ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/liblto_plugin.so
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/lto-wrapper
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/lto1
+ libexec/gcc/%%GCC_TARGET%%/%%GCC_VERSION%%/plugin/gengtype
++share/licenses/%%GCC_TARGET%%-gcc-%%GCC_VERSION%%_3/catalog.mk
++share/licenses/%%GCC_TARGET%%-gcc-%%GCC_VERSION%%_3/GPLv3
++share/licenses/%%GCC_TARGET%%-gcc-%%GCC_VERSION%%_3/GPLv3RLE
++share/licenses/%%GCC_TARGET%%-gcc-%%GCC_VERSION%%_3/LICENSE
+ share/man/man1/%%GCC_TARGET%%-cpp.1.gz
+ share/man/man1/%%GCC_TARGET%%-g++.1.gz
+ share/man/man1/%%GCC_TARGET%%-gcc.1.gz
