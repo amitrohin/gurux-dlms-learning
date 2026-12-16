@@ -32,6 +32,8 @@ static void sig_exit(int sig __attribute__((unused))) {
 
 int main(int argc, char *argv[]) {
     STATIC_IO_CLEANUP(io[0]);
+    HDLC_FRAMER_init(framer);
+    HDLC_MUX_init(mux);
 
     progname = ({
         char *p = strrchr(argv[0], '/');
@@ -79,9 +81,6 @@ int main(int argc, char *argv[]) {
             goto E0;
     } else
         IO_init_fd(io, "stdin/stdout", 0, 0);
-
-    HDLC_FRAMER_init(framer);
-    HDLC_MUX_init(mux);
 
     while (!do_exit) {
         int rc = HDLC_FRAMER_update(framer, io);
