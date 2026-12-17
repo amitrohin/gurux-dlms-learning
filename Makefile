@@ -127,7 +127,8 @@ $(strip
 	)
 	$(info CTAGS = $(CTAGS))
 	$(info CTAGS_FLAGS = $(CTAGS_FLAGS))
-	$(eval ctags:; $$(CTAGS) -f $$@ $$(CTAGS_FLAGS) .)
+	$(eval .PHONY: ctags tags)
+	$(eval ctags tags:; $$(CTAGS) -f $$@ $$(CTAGS_FLAGS) .)
 )
 endef
 $(call make)

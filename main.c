@@ -97,48 +97,8 @@ int main(int argc, char *argv[]) {
 
             hdlc = HDLC_FRAMER_get_hdlc(framer);
             assert(hdlc);
-            /* HDLC_dump_frame(hdlc); */
-
-            /* fprintf(stdout, "[1] hdlc = "); HDLC_dump(hdlc, stdout, 0); fprintf(stdout, "\n"); */
-
             HDLC_FRAMER_reset(framer);
 
-            if (hdlc->control.type == HDLC_U && hdlc->control.u.cmd == HDLC_U_SNRM) {
-                HDLC_XID_PARAMS xid_params[1];
-                if (HDLC_XID_PARAMS_parse(xid_params, hdlc->frame.buf +
-                        hdlc->payload_offset, hdlc->payload_len))
-                {
-                    printf(
-                        "hdlc.u.snrm.xid.max_info_tx: %u\n"
-                        "hdlc.u.snrm.xid.max_info_rx: %u\n"
-                        "hdlc.u.snrm.xid.win_size_tx: %u\n"
-                        "hdlc.u.snrm.xid.win_size_rx: %u\n"
-                        , xid_params->max_info_tx
-                        , xid_params->max_info_rx
-                        , xid_params->win_size_tx
-                        , xid_params->win_size_rx
-                    );
-                }
-            } else if (hdlc->control.type == HDLC_U && hdlc->control.u.cmd == HDLC_U_UA) {
-                HDLC_XID_PARAMS xid_params[1];
-                if (HDLC_XID_PARAMS_parse(xid_params, hdlc->frame.buf +
-                        hdlc->payload_offset, hdlc->payload_len))
-                {
-                    printf(
-                        "hdlc.u.snrm.xid.max_info_tx: %u\n"
-                        "hdlc.u.snrm.xid.max_info_rx: %u\n"
-                        "hdlc.u.snrm.xid.win_size_tx: %u\n"
-                        "hdlc.u.snrm.xid.win_size_rx: %u\n"
-                        , xid_params->max_info_tx
-                        , xid_params->max_info_rx
-                        , xid_params->win_size_tx
-                        , xid_params->win_size_rx
-                    );
-                }
-            } else if (hdlc->control.type == HDLC_I) {
-                ;
-            }
-                    
             sess = HDLC_MUX_get_sess(mux, hdlc->DA, hdlc->SA);
             if (!sess) {
                 int16_t llc_dsap, llc_ssap, llc_control;
@@ -152,7 +112,10 @@ int main(int argc, char *argv[]) {
                     server = hdlc->SA;
                     client = hdlc->DA;
                 } else {
-                    if (HDLC_parse_llc(hdlc, NULL, 0) < 0) {
+                    int llc_rc;
+                    LOG_SUPPRESS()
+                        llc_rc = HDLC_parse_llc(hdlc);
+                    if (llc_rc < 0) {
                         if (hdlc->control.type == HDLC_U) {
                             switch (hdlc->control.u.cmd) {
                                 case HDLC_U_SNRM:   // Set Normal Response Mode
@@ -171,34 +134,39 @@ int main(int argc, char *argv[]) {
                             }
                         } else
                             continue;
-                    }
-                    assert(hdlc->llc_dsap == 0xe6);
-                    assert(hdlc->llc_ssap == 0xe6 || hdlc->llc_ssap == 0xe7);
-                    if (hdlc->llc_ssap == 0xe6) {
-                        client = hdlc->SA;
-                        server = hdlc->DA;
                     } else {
-                        client = hdlc->SA;
-                        server = hdlc->DA;
+                        assert(!llc_rc);
+                        assert(hdlc->llc_dsap == 0xe6);
+                        assert(hdlc->llc_ssap == 0xe6 || hdlc->llc_ssap == 0xe7);
+                        if (hdlc->llc_ssap == 0xe6) {
+                            client = hdlc->SA;
+                            server = hdlc->DA;
+                        } else {
+                            client = hdlc->SA;
+                            server = hdlc->DA;
+                        }
                     }
                 }
                 sess = HDLC_SESS_create(HDLC_MONITOR, client, server);
                 if (!sess)
                     egoto2(E0, errno, "HDLC_SESS_create() failed.");
-
-                log("--> New hdlc session:");
-                fprintf(stdout, "sess = "); HDLC_SESS_dump(sess, stdout, 0); fprintf(stdout, "\n");
-                HDLC_MUX_set_sess(mux, sess);
-            } else {
-                log("--> Found hdlc session:");
-                fprintf(stdout, "sess = "); HDLC_SESS_dump(sess, stdout, 0); fprintf(stdout, "\n");
             }
             assert(sess);
 
             int hsu_rc = HDLC_SESS_update(sess, hdlc);
-            if (hsu_rc < 0)
-                elog("HDLC_SESS_update() failed");
+            if (hsu_rc < 0) {
+                HDLC_MUX_remove_sess(sess);
+                continue;
+            }
+            if (!hsu_rc)
+                continue;
 
+            HDLC_detach(hdlc);
+            hdlc = HDLC_SESS_get_hdlc(sess);
+            if (!hdlc)
+                continue;
+
+            /* xxx */
         } /* rc == 1 */
     }
     HDLC_FRAMER_fini(framer);

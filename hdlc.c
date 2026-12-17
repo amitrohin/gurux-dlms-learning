@@ -568,7 +568,7 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io) {
 E0: return -1;
 }
 
-int HDLC_parse_llc(HDLC *hdlc, char *emsg, size_t size) {
+int HDLC_parse_llc(HDLC *hdlc) {
     /* 1. I-frame: LLC-заголовок (E6 E6 00 / E6 E7 00) есть всегда в
      *    первом (или единственном) кадре цепочки. Во 2-м, 3-м и
      *    последующих сегментах той же цепочки LLC-заголовка уже нет.
@@ -583,57 +583,67 @@ int HDLC_parse_llc(HDLC *hdlc, char *emsg, size_t size) {
     if (hdlc->control.type == HDLC_I || (hdlc->control.type == HDLC_U &&
              hdlc->control.u.cmd == HDLC_U_UI))
     {
+        uint8_t llc_dsap, llc_ssap, llc_control;
+
         if (hdlc->payload_len < 3)
-            /* [!] маленький пакет по которому нельзя построить
-             * сессию, т.к. не понятно кто клиент, а кто сервер.
-             */
-            continue;
+            eret2_set(-1, EBADMSG, "Недостаточно данных в пакете для "
+                    "llc заголовка.\n");
         /* DSAP - Destination Link Service Access Point */
-        llc_dsap = -1;
-        if (p[0] != 0xe6) {
-            if (emsg)
-                snprintf(emsg, size, "Недопустимое значение "
+        if (p[0] != 0xe6)
+            eret2_set(-1, EBADMSG, "Недопустимое значение "
                     "Destination LSAP: 0x%02x (Должно всегда быть "
                     "0xe6).", p[0]);
-            errno = EBADMSG;
-            return -1;
-        }
         llc_dsap = p[0];
 
         /* SSAP - Source Link Service Access Point */
         /* 0xe6 - request, 0xe7 - response */
-        llc_ssap = -1;
-        if (p[1] != 0xe6 && p1 != 0xe7) {
-            if (emsg)
-                snprintf(emsg, size, "Недопустимое значение Source LSAP: "
+        if (p[1] != 0xe6 && p[1] != 0xe7)
+            eret2_set(-1, EBADMSG, "Недопустимое значение Source LSAP: "
                     "0x%02x (Должно быть 0xe6 или 0x7e).", p[0]);
-            errno = EBADMSG;
-            return -1;
-        }
         llc_ssap = p[1];
 
-        llc_control = -1;
-        if (p[2] != 0) {
-            if (emsg) {
-                snprintf(emsg, size, "LLC Quality/Control байт всегда должен "
+        if (p[2] != 0)
+            eret2_set(-1, EBADMSG, "LLC Quality/Control байт всегда должен "
                     "быть 0, но получен 0x%02x.", p[2]);
-            errno = EBSDMSG;
-            return -1;
-        }
         llc_control = p[2];
 
         hdlc->llc_dsap = llc_dsap;
         hdlc->llc_ssap = llc_ssap;
         hdlc->llc_control = llc_control;
-    } else {
-        if (emsg)
-            snprintf(emsg, size, "В этом hdlc кадре не может быть "
+    } else
+        eret2_set(-1, EBADMSG, "В этом типе hdlc кадра не может быть "
                 "заголовка llc.");
-        errno = EBADMSG;
-        return -1;
-    }
     return 0;
 }
+
+HDLC *HDLC_chain_get_last(HDLC *hdlc) {
+    HDLC *last = NULL;
+    if (hdlc->fragment_bit) {
+        last = STAILQ_LAST(&hdlc->frag_head, hdlc, frag_ent);
+        if (!last)
+            last = hdlc;
+    }
+    return last;
+}
+
+int HDLC_chain_append(HDLC *chain, HDLC *frame) {
+    HDLC *last = HDLC_chain_get_last(chain);
+    if (!last)
+        eret2_set(-1, EINVAL, "Нельзя добавить фрейм в цепочку, если "
+            "целевой фрейм не фрагментирован (не является цепочкой)");
+    if (!last->fragment_bit)
+        eret2_set(-1, EINVAL, "Нельзя добавить фрейм в цепочку, если "
+            "целевой фрейм уже полностью собран.");
+    if (last->control.type != HDLC_I || frame->control.type != HDLC_I)
+        eret2_set(-1, EINVAL, "Фрагментированными могут быть только "
+            "i-фреймы.");
+    if ((last->control.i.ns + 1) % 8 != frame->control.i.ns)
+        eret2_set(-1, EINVAL, "Нарушение последовательности пакетов при "
+            "сборке фрагментов цепочки.");
+    STAILQ_INSERT_TAIL(&chain->frag_head, HDLC_attach(frame), frag_ent);
+    return 0;
+}
+
 
 #define HDLC_XID_FORMAT_ID          0x81
 #define HDLC_XID_GROUP_ID           0x80
@@ -815,24 +825,48 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
 void HDLC_SESS_init(HDLC_SESS *sess, enum hdlc_sess_mode mode,
         hdlc_addr_t client, hdlc_addr_t server)
 {
+    sess->nref = 1;
     sess->client = client;
     sess->server = server;
-    sess->nref = 1;
-    sess->vs = 0;
-    sess->vr = 0;
+    switch (mode) {
+        case HDLC_MONITOR:
+            sess->m.vs[0] = sess->m.vs[1] = 0;
+            sess->m.vr[0] = sess->m.vr[1] = 0;
+            STAILQ_INIT(&sess->m.hdlc_head[0]);
+            STAILQ_INIT(&sess->m.hdlc_head[1]);
+            break;
+        case HDLC_CLIENT:
+            sess->c.va = sess->c.vs = sess->c.vr = 0;
+            break;
+        case HDLC_SERVER:
+            sess->s.va = sess->s.vs = sess->s.vr = 0;
+            break;
+    }
     HDLC_XID_PARAMS_init(&sess->xid_params);
     sess->mode = mode;
-    sess->state = HDLC_STATE_UNKNOWN;
-    sess->hdlc_c2s = sess->hdlc_s2c = NULL;
+    sess->state = HDLC_DISCONNECTED;
 }
 
 void HDLC_SESS_fini(HDLC_SESS *sess) {
     assert(sess);
     assert(sess->nref == 1);
-    if (sess->hdlc_c2s)
-        HDLC_detach(sess->hdlc_c2s);
-    if (sess->hdlc_s2c)
-        HDLC_detach(sess->hdlc_s2c);
+    switch (sess->mode) {
+        case HDLC_MONITOR:
+            for (int i = 0; i < sizeof sess->m.hdlc_head/sizeof sess->m.hdlc_head[0]; i++) {
+                HDLC *p = STAILQ_FIRST(sess->m.hdlc_head + i);
+                while (p) {
+                    HDLC *q = STAILQ_NEXT(p, ent);
+                    HDLC_detach(p);
+                    p = q;
+                }
+            }
+            break;
+        case HDLC_CLIENT:
+            break;
+        case HDLC_SERVER:
+            break;
+    }
+
 }
 
 HDLC_SESS *   HDLC_SESS_create(enum hdlc_sess_mode mode,
@@ -889,6 +923,7 @@ int HDLC_get_frame_path(HDLC *hdlc, HDLC_SESS *sess) {
 #endif
 
 
+#if 0
 int HDLC_SESS_frame_in_win_tx(HDLC_SESS *sess, HDLC *hdlc) {
     int a, b;
 
@@ -967,65 +1002,90 @@ int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
  *  1  - состояние сессии изменилось, нужно обработать и сдвинуть,
  *       если нужно состояние.
  */
+int HDLC_SESS_monitor_update(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
+    if (hdlc->control.type == HDLC_U) {
+        if (hdlc->control.u.cmd == HDLC_U_SNRM) {
+            sess->m.vs[0] = sess->m.vs[1] = 0;
+            sess->m.vr[0] = sess->m.vr[1] = 0;
+            sess->state = HDLC_CONNECTING;
+        } else if (hdlc->control.u.cmd == HDLC_U_DISC) {
+            
+        }
+    }
+
+
+    if (sess->state == HDLC_DISCONNECTED) {
+        if (hdlc->control.type == HDLC_I) {
+            if (frame_path == HDLC_C2S) {
+                if (sess->m.vs[0] != hdlc->control.i.ns)
+                    log("N(S) в пакете %d не соответствует ожидаемому V(S) %d.",
+                        hdlc->control.i.ns, sess->m.vs[0]);
+                sess->m.vs[0] = (hdlc->control.i.ns + 1) % 8;
+                sess->m.vr[0] = hdlc->control.i.nr;
+                if (STAILQ_EMPTY(&sess->m.hdlc_head[frame_path]))
+                    STAILQ_INSERT_HEAD(&sess->m.hdlc_head[frame_path], HDLC_attach(hdlc), ent);
+                else {
+                    HDLC *last = STAILQ_LAST(&sess->m.hdlc_head[frame_path]);
+                    assert(last);
+                    HDLC *p = HDLC_chain_get_last(last);
+                    if (!p) {
+                        /* В очереди hdlc_head[HDLC2S] уже лежит полный пакет. */
+                        STAILQ_INSERT_TAIL(&sess->m.hdlc_head[frame_path], HDLC_attach(hdlc), ent);
+                    } else {
+                        assert(p->fragment_bit);
+                        if (HDLC_chain_append(last, hdlc))
+                            return -1;
+                    }
+                }
+                if (!hdlc->control.i.pf) {
+                    if (hdlc->fragment_bit)
+                        /* P/F = 0, S = 1 */
+                        sess->state = HDLC_SENDING;
+                    else
+                        /* P/F = 0, S = 0 */
+                        sess->state = HDLC_SEND;
+                } else
+                    if (hdlc->fragment_bit)
+                        /* P/F = 1, S = 1 */
+                        sess->state = HDLC_SENDING_WAIT;
+                    else
+                        /* P/F = 1, S = 0 */
+                        sess->state = HDLC_SEND;
+            } else if (frame_path == HDLC_S2C) {
+            }
+        } else if (hdlc->control.type == HDLC_S) {
+        } else {
+            assert(hdlc->control.type == HDLC_U);
+        }
+    } else if ((sess->state == HDLC_CONNECTING) {
+    } else if ((sess->state == HDLC_CONNECTED) {
+    } else if ((sess->state == HDLC_SENDING) {
+    } else if ((sess->state == HDLC_SENDING_WAIT) {
+    } else if ((sess->state == HDLC_SENT) {
+    } else if ((sess->state == HDLC_RECEIVING) {
+    } else if ((sess->state == HDLC_RECEIVING_WAIT) {
+    } else if ((sess->state == HDLC_RECEIVED) {
+    } else
+        panic("Internal error.");
+    __attribute__((unreachable));
+}
+#endif
+
 int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
     int rc, frame_path;
 
     frame_path = HDLC_get_frame_path(hdlc, sess);
-    switch (sess->state) {
-        HDLC_DISCONNECTED:
-            if (sess->mode == HDLC_MONITOR) {
-                switch (hdlc->control.type) {
-                    case HDLC_I:
-                        if (frame_path == HDLC_C2S) {
-                            if (!sess->hdlc_c2s) {
-                                sess->hdlc_c2s = HDLC_attach(hdlc);
-                                sess->vs = hdlc.control.i.ns + 1;
-                                sess->vr = hdlc.control.i.nr;
-                            } else {
-                                /* Если в сессии хранится пакет, значит его ещё не
-                                 * обработали из-за его фрагментации.
-                                 */
-                                if (!sess->hdlc_c2s->fragment_bit)
-                                    panic("Ожидалось, что в сессии хранится ещё "
-                                        "не полностью собранный hdlc фрейм.");
-                                int ha_rc = HDLC_SESS_reassemble(sess, hdlc, frame_path);
-                                if (ha_rc < 0)
-                                    eret(-1, "HDLC_assemble() failed");
-                                
-                            }
-                        } else {
-                            if (!sess->hdlc_s2c) {
-                                sess->hdlc_s2c = HDLC_attach(hdlc);
-                                sess->vs = hdlc.control.i.nr;
-                                sess->vr = hdlc.control.i.ns + 1;
-                            }
-                            
-                        }
-
-                        break;    
-                    case HDLC_S:
-                        break;
-                    case HDLC_U:
-                        break;
-                }
-            } else if (sess->mode == HDLC_CLIENT) {
-            }
-            break;
-        HDLC_CONNECTING:
-        HDLC_CONNECTED:
-        HDLC_SENDING:
-        HDLC_SENDING_WAIT:
-        HDLC_SENT:
-        HDLC_RECEIVING:
-        HDLC_RECEIVING_WAIT:
-        HDLC_RECEIVED:
+    if (frame_path < 0)
+        return -1;
+    switch (sess->mode) {
+        case HDLC_MONITOR:
+            return HDLC_SESS_monitor_update(sess, hdlc, frame_path);
+        case HDLC_CLIENT:
+        case HDLC_SERVER:
+            eret2_set(-1, ENOSYS, "HDLC_SESS_update()");
     }
-
-    return rc;
+    __attribute__((unreachable));
 }
-
-
-
 
 
 extern inline void          HDLC_MUX_init(HDLC_MUX *mux);
@@ -1209,8 +1269,10 @@ void HDLC_XID_PARAMS_dump(HDLC_XID_PARAMS const *xid_params, FILE *fp, int lvl) 
 void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl) {
     fprintf(fp,
         "(HDLC_SESS) { /* addr: 0x%0*" PRIxPTR " */\n"
+        "%*snref = (int) %d,\n"
         "%*sclient = "
         , (int)(2 * sizeof(void *)), (uintptr_t)sess
+        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->nref
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
     hdlc_addr_dump(&sess->client, fp, lvl+1);
@@ -1219,27 +1281,31 @@ void HDLC_SESS_dump(HDLC_SESS const *sess, FILE *fp, int lvl) {
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
     hdlc_addr_dump(&sess->server, fp, lvl+1);
-    fprintf(fp, ",\n"
-        "%*snref = (int) %d,\n"
-        "%*svs = (int8_t) %d,\n"
-        "%*svr = (int8_t) %d,\n"
+    switch (sess->mode) {
+        case HDLC_MONITOR:
+            fprintf(fp, ",\n"
+                "%*sm.vs[] = (int8_t [2]) {%d, %d},\n"
+                "%*sm.vr[] = (int8_t [2]) {%d, %d},\n"
+                , (lvl+1) * DUMP_LVL_SHIFT, "", sess->m.vs[0], sess->m.vs[1]
+                , (lvl+1) * DUMP_LVL_SHIFT, "", sess->m.vr[0], sess->m.vr[1]
+            );
+            break;
+        case HDLC_CLIENT:
+        case HDLC_SERVER:
+            /* XXX: не реализовано */
+            break;
+    }
+    fprintf(fp,
         "%*sxid_params = "
-        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->nref
-        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->vs
-        , (lvl+1) * DUMP_LVL_SHIFT, "", sess->vs
         , (lvl+1) * DUMP_LVL_SHIFT, ""
     );
     HDLC_XID_PARAMS_dump(&sess->xid_params, fp, lvl+1);
     fprintf(fp, ",\n"
         "%*smode = (enum hdlc_sess_mode) %d,\n"
         "%*sstate = (enum hdlc_sess_state) %d,\n"
-        "%*shdlc_c2s =  0x%0*" PRIxPTR ",\n"
-        "%*shdlc_s2c =  0x%0*" PRIxPTR ",\n"
         "%*s}"
         , (lvl+1) * DUMP_LVL_SHIFT, "", sess->mode
         , (lvl+1) * DUMP_LVL_SHIFT, "", sess->state
-        , (lvl+1) * DUMP_LVL_SHIFT, "", (int)(2 * sizeof(void *)), (uintptr_t)sess->hdlc_c2s
-        , (lvl+1) * DUMP_LVL_SHIFT, "", (int)(2 * sizeof(void *)), (uintptr_t)sess->hdlc_s2c
         , lvl * DUMP_LVL_SHIFT, ""
     );
 }

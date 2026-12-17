@@ -29,6 +29,21 @@
 #define roundup2_(x, y, y_)             ({ __auto_type y_ = (y) - 1; ((x) + y_) & ~y_; })
 #define roundup2(x, y)                  roundup2_(x, y, AUTONAME)
 
+
+extern __thread int log_suppress;
+static inline void log_suppress_cleanup(int *v __attribute__((unused))) {
+    log_suppress--;
+}
+#define LOG_SUPPRESS_(v) \
+    for (int v __attribute__((cleanup(log_suppress_cleanup))) = \
+            ({ log_suppress++; 1; }); v; v--)
+#define LOG_SUPPRESS(v)         LOG_SUPPRESS_(AUTONAME)
+
+#define LOG_SUPPRESS_INLINE_(v) \
+    int v __attribute__((cleanup(log_suppress_cleanup),unused))
+#define LOG_SUPPRESS_INLINE(v)  LOG_SUPPRESS_INLINE_(AUTONAME)
+
+
 void log_breset();
 void log_bvprintf(char const *fmt, va_list ap);
 void log_bprintf(char const *fmt, ...);

@@ -8,9 +8,10 @@ extern inline unsigned long ul_nextpow2(unsigned long x);
 extern inline unsigned long long ull_nextpow2(unsigned long long x);
 extern inline size_t zu_nextpow2(size_t x);
 
-static __thread char *pos;
-static __thread size_t cap, len;
+static __thread char *pos = NULL;
+static __thread size_t cap = 0, len = 0;
 static __thread char buf[0x1000];
+__thread int log_suppress = 0;
 
 static void log_bprefix_default(char const *file, int line, char const *func);
 __thread log_bprefix_t log_bprefix = log_bprefix_default;
@@ -23,20 +24,24 @@ void log_breset() {
 }
 
 void log_bvprintf(char const *fmt, va_list ap) {
-    size_t n = vsnprintf(pos, cap, fmt, ap);
-    if (n > cap)
-        n = cap;
-    pos += n;
-    cap -= n;
-    len += n;
-    *pos = '\0';
+    if (!log_suppress) {
+        size_t n = vsnprintf(pos, cap, fmt, ap);
+        if (n > cap)
+            n = cap;
+        pos += n;
+        cap -= n;
+        len += n;
+        *pos = '\0';
+    }
 }
 
 void log_bprintf(char const *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    log_bvprintf(fmt, ap);
-    va_end(ap);
+    if (!log_suppress) {
+        va_list ap;
+        va_start(ap, fmt);
+        log_bvprintf(fmt, ap);
+        va_end(ap);
+    }
 }
 
 void log_bprefix_default(char const *file, int line, char const *func) {
@@ -45,7 +50,8 @@ void log_bprefix_default(char const *file, int line, char const *func) {
 
 void log_flush() {
     fflush(stdout);
-    fprintf(stderr, "%s\n", buf);
+    if (!log_suppress)
+        fprintf(stderr, "%s\n", buf);
     log_breset();
 }
 
@@ -53,21 +59,25 @@ void vlog_ex(
     char const *file, int line, char const *func,
     char const *fmt, va_list ap)
 {
-    log_breset();
-    log_bprefix(file, line, func);
-    log_bprintf(": ");
-    log_bvprintf(fmt, ap);
-    log_flush();
+    if (!log_suppress) {
+        log_breset();
+        log_bprefix(file, line, func);
+        log_bprintf(": ");
+        log_bvprintf(fmt, ap);
+        log_flush();
+    }
 }
 
 void log_ex(
     char const *file, int line, char const *func,
     char const *fmt, ...)
 {
-    va_list ap;
-    va_start(ap, fmt);
-    vlog_ex(file, line, func, fmt, ap);
-    va_end(ap);
+    if (!log_suppress) {
+        va_list ap;
+        va_start(ap, fmt);
+        vlog_ex(file, line, func, fmt, ap);
+        va_end(ap);
+    }
 }
 
 void ossl_velog_ex(
@@ -77,6 +87,9 @@ void ossl_velog_ex(
     unsigned long e_;
     char const *libname_, *reason_, *file_, *data_, *func_;
     int line_, flags_, lib_id_, reason_id_, fatal_;
+
+    if (log_suppress)
+        return;
 
     e_ = ERR_get_error_all(&file_, &line_, &func_, &data_, &flags_);
     if (e_) {
@@ -106,10 +119,12 @@ void ossl_elog_ex(
     char const *file, int line, char const *func,
     char const *fmt, ...)
 {
-    va_list ap;
-    va_start(ap, fmt);
-    ossl_velog_ex(file, line, func, fmt, ap);
-    va_end(ap);
+    if (!log_suppress) {
+        va_list ap;
+        va_start(ap, fmt);
+        ossl_velog_ex(file, line, func, fmt, ap);
+        va_end(ap);
+    }
 }
 
 
