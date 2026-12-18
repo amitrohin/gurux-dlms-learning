@@ -275,29 +275,40 @@ int HDLC_FRAMER_update(HDLC_FRAMER *framer, IO *io);
 void HDLC_FRAMER_reset(HDLC_FRAMER *framer);
 
 
+/* max_info[frame_path]
+ *      - лимиты на размер одного отправленного фрейма (ограничения
+ *        удаленной стороны).
+ *
+ * win_size[frame_path]
+ *      - лимит на кол-во отправленных фреймов (окно удаленной стороны).
+ *
+ * max_info[!frame_path]
+ *      - лимит на размер одного принятого фрейма (ограничения моей
+ *        стороны)
+ *
+ * win_size[!frame_path]
+ *      - лимит на кол-во отправленных фреймов (окно моей стороны).
+ */
 typedef struct hdlc_xid_params {
-    uint16_t max_info_tx;
-    uint16_t max_info_rx;
-    uint8_t win_size_tx;
-    uint8_t win_size_rx;
+    uint16_t max_info[2];   /* tx/rx */
+    uint8_t win_size[2];    /* tx/rx */
 } HDLC_XID_PARAMS;
 
-#define HDLC_XID_PARAMS_INITIALIZER(xp) { \
-        .max_info_tx = 128, \
-        .max_info_rx = 128, \
-        .win_size_tx = 1, \
-        .win_size_rx = 1, \
-    }
+#define HDLC_XID_PARAMS_INITIALIZER(xp) \
+    {.max_info = {128, 128}, .win_size = {1, 1}}
 
 static inline void HDLC_XID_PARAMS_init(HDLC_XID_PARAMS *xp) {
-    xp->max_info_tx = 128;
-    xp->max_info_rx = 128;
-    xp->win_size_tx = 1;
-    xp->win_size_rx = 1;
+    xp->max_info[0] = xp->max_info[1] = 128;
+    xp->win_size[0] = xp->win_size[1] = 1;
 }
+
+#define HDLC_XID_PARAMS_reset   HDLC_XID_PARAMS_init
 
 HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params,
     void const *payload, size_t payload_len);
+
+void HDLC_XID_PARAMS_update(HDLC_XID_PARAMS *self, HDLC_XID_PARAMS *peer);
+
 
 
 /* V(S) — Send State Variable (переменная состояния передачи):
@@ -333,18 +344,19 @@ typedef struct hdlc_sess {
     hdlc_addr_t client, server;
     HDLC_XID_PARAMS xid_params;
     LIST_ENTRY(hdlc_sess) mux_ent;
+    enum hdlc_sess_mode mode;
     union {
         struct {
-            uint8_t vs, vr;
-            HDLC *chain;
-            HDLC *hdlc;
-        } m[2];
-        struct {
-            uint8_t va, vs, vr;
-            HDLC *hdlc_tx[8];
-            HDLC *chain_rx;
-            HDLC *hdlc_rx;
-        } c;
+            enum monitor_state {
+                HDLC_MONITOR_DISCONNECTED,
+                HDLC_MONITOR_CONNECTING,
+                HDLC_MONITOR_CONNECTED,
+                HDLC_MONITOR_DISCONNECTING,
+            } state;                /* проверять N(S)/N(R) */
+            uint8_t seq[2];
+            HDLC *hdlc_data[2];     /* I-frame */
+            HDLC *hdlc_cntl[2];     /* RR/RNR, SNRM/UA/DISC/DM/FRMR/UI */
+        } m;
     };
 } HDLC_SESS;
 

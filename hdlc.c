@@ -667,6 +667,17 @@ static char const *HDLC_XID_strtag(enum hdlc_xid_tag tag) {
     return s;
 }
 
+void HDLC_XID_PARAMS_update(HDLC_XID_PARAMS *self, HDLC_XID_PARAMS *peer) {
+    if (self->max_info[0] > peer->max_info[1])
+        self->max_info[0] = peer->max_info[1];
+    if (self->max_info[1] > peer->max_info[0])
+        self->max_info[1] = peer->max_info[0];
+    if (self->win_size[0] > peer->win_size[1])
+        self->win_size[0] = peer->win_size[1];
+    if (self->win_size[1] > peer->win_size[0])
+        self->win_size[1] = peer->win_size[0];
+}
+
 extern inline int p_getc(uint8_t const **p, size_t *len);
 
 HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *payload, size_t payload_len) {
@@ -678,13 +689,10 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
     long val;
 
     assert(xid_params);
-    assert(payload);
-    xid_params->max_info_tx = 128;
-    xid_params->max_info_rx = 128;
-    xid_params->win_size_tx = 1;
-    xid_params->win_size_rx = 1;
+    HDLC_XID_PARAMS_init(xid_params);
     if (!payload_len)
         return xid_params;
+    assert(payload);
     if (payload_len < 3)
         eret2_set(NULL, EBADMSG, "Insufficient SNRM payload to parse XID.");
     p = payload;
@@ -777,7 +785,7 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
                         elog("Размер %s - %ld (не может быть больше 2030).", HDLC_XID_strtag(tag), val);
                         val = 2030;
                     }
-                    xid_params->max_info_tx = val;
+                    xid_params->max_info[0] = val;
                 }
             } else if (tag == HDLC_XID_TAG_MAX_INFO_RX) {
                 if (len) {
@@ -788,7 +796,7 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
                         elog("Размер %s - %ld (не может быть больше 2030).", HDLC_XID_strtag(tag), val);
                         val = 2030;
                     }
-                    xid_params->max_info_rx = val;
+                    xid_params->max_info[1] = val;
                 }
             } else if (tag == HDLC_XID_TAG_WIN_SIZE_TX) {
                 if (len) {
@@ -799,7 +807,7 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
                         elog("Размер %s - %ld (не может быть больше 7).", HDLC_XID_strtag(tag), val);
                         val = 7;
                     }
-                    xid_params->win_size_tx = val;
+                    xid_params->win_size[0] = val;
                 }
             } else if (tag == HDLC_XID_TAG_WIN_SIZE_RX) {
                 if (len) {
@@ -810,7 +818,7 @@ HDLC_XID_PARAMS *HDLC_XID_PARAMS_parse(HDLC_XID_PARAMS *xid_params, void const *
                         elog("Размер %s - %ld (не может быть больше 7).", HDLC_XID_strtag(tag), val);
                         val = 7;
                     }
-                    xid_params->win_size_rx = val;
+                    xid_params->win_size[1] = val;
                 }
             }
         }
@@ -993,84 +1001,159 @@ int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
             ...
     }
 }
+#endif
+
+
+static void HDLC_SESS_monitor_clear_data(HDLC_SESS *sess) {
+    for (int i = 0; i < 2; i++) {
+        if (sess->m.hdlc_data[i]) {
+            HDLC_detach(sess->m.hdlc_data[i]);
+            sess->m.hdlc_data[i] = NULL;
+        }
+        if (sess->m.hdlc_cntl[i]) {
+            HDLC_detach(sess->m.hdlc_cntl[i]);
+            sess->m.hdlc_cntl[i] = NULL;
+        }
+    }
+}
+static void HDLC_SESS_monitor_reset_data(HDLC_SESS *sess) {
+    HDLC_SESS_monitor_clear_data(sess);
+    sess->m.seq[0] = sess->m.seq[1] = 0;
+}
+static void HDLC_SESS_monitor_set_disconnected(HDLC_SESS *sess) {
+    HDLC_SESS_monitor_reset_data(sess);
+    HDLC_XID_PARAMS_reset(&sess->xid_params);
+    sess->m.state = HDLC_MONITOR_DISCONNECTED;
+}
 
 /* HDLC_SESS_update() - процедура обработки пакетов для соединения.
  *
  * -1  - системная ошибка.
  *  0  - никакой обработки не требуется.
- *  1  - в сессии лежит пакет, который не является фрагментом.
+ *  1  - в сессии лежит полностью собранный из фрагментов пакет, готовый к обработке,
+ *       либо пакет, который в принципе не может быть фрагментированным.
  */
 int HDLC_SESS_monitor_update(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
+    assert(frame_path == 0 || frame_path == 1);
+    assert(!sess->m.hdlc_data[0] || !HDLC_is_complete(sess->m.hdlc_data[0]));
+    assert(!sess->m.hdlc_cntl[0]);
+    assert(!sess->m.hdlc_data[1] || !HDLC_is_complete(sess->m.hdlc_data[1]));
+    assert(!sess->m.hdlc_cntl[1]);
+
     if (hdlc->control.type == HDLC_U) {
         if (hdlc->control.u.cmd == HDLC_U_SNRM) {
-            HDLC_XID_PARAMS_parse(sess->hdlc->);
-            for (int i = 0; i < 2; i++) {
-                sess->m[i].vs = sess->m[i].vr = 0;
-                HDLC_detach(sess->m[0].chain);
-                HDLC_detach(sess->m[0].hdlc);
+            if (frame_path == S2C) {
+                HDLC_SESS_monitor_set_disconnected(sess);
+                eret2_set(-1, EPROTO, "SNRM может отправлять только "
+                    "клиент (первичная станция)");
             }
+            HDLC_SESS_monitor_reset_data(sess);
+            if (HDLC_XID_PARAMS_parse(&sess->xid_params,
+                    MBUF_data(&hdlc->frame) + hdlc->payload_offset,
+                    hdlc->payload_len))
+                eret(-1, "HDLC_XID_PARAMS_parse() failed.");
+            sess->m.state = HDLC_MONITOR_CONNECTING;
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
+        } else if (hdlc->control.u.cmd == HDLC_U_UA) {
+            if (frame_path == C2S) {
+                HDLC_SESS_monitor_set_disconnected(sess);
+                eret2_set(-1, EPROTO, "UA может отправлять только "
+                    "сервер (вторичная станция)");
+            }
+            HDLC_SESS_monitor_reset_data(sess);
+            if (sess->m.state == HDLC_MONITOR_DISCONNECTING) {
+                HDLC_XID_PARAMS_init(&sess->xid_params);
+                sess->m.state = HDLC_MONITOR_DISCONNECTED;
+            } else {
+                if (hdlc->payload_len > 0) {
+                    HDLC_XID_PARAMS xid_params;
+                    if (HDLC_XID_PARAMS_parse(&xid_params,
+                            MBUF_data(&hdlc->frame) + hdlc->payload_offset,
+                            hdlc->payload_len))
+                        eret(-1, "HDLC_XID_PARAMS_parse() failed.");
+                    sess->xid_params.max_info_tx = xid_params.max_info_rx;
+                    sess->xid_params.max_info_rx = xid_params.max_info_tx;
+                    sess->xid_params.win_size_tx = xid_params.win_size_rx;
+                    sess->xid_params.win_size_rx = xid_params.win_size_tx;
+                    sess->m.state = HDLC_MONITOR_CONNECTED;
+                } else if (sess->m.state == HDLC_MONITOR_CONNECTING)
+                    sess->m.state = HDLC_MONITOR_CONNECTED;
+            }
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
         } else if (hdlc->control.u.cmd == HDLC_U_DISC) {
-            
+            if (frame_path == S2C) {
+                HDLC_SESS_monitor_set_disconnected(sess);
+                eret2_set(-1, EPROTO, "DISC может отправлять только "
+                    "клиент (первичная станция)");
+            }
+            HDLC_SESS_monitor_reset_data(sess);
+            HDLC_XID_PARAMS_reset(&sess->xid_params);
+            sess->m.state = HDLC_MONITOR_DISCONNECTING;
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
+        } else if (hdlc->control.u.cmd == HDLC_U_DM || hdlc->control.u.cmd == HDLC_U_FRMR) {
+            if (frame_path == C2S) {
+                HDLC_SESS_monitor_set_disconnected(sess);
+                eret2_set(-1, EPROTO, "DM/FRMR может отправлять только "
+                    "сервер (вторичная станция)");
+            }
+            HDLC_SESS_monitor_reset_data(sess);
+            HDLC_XID_PARAMS_reset(&sess->xid_params);
+            sess->m.state = HDLC_MONITOR_DISCONNECTED;
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
+        } else if (hdlc->control.u.cmd == HDLC_U_UI) {
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
+        } else
+            eret2_set(-1, EPROTO, "Недопустимый в СПОДЭС тип U-frame.");
+        return 1;
+    }
+    if (hdlc->control.type == HDLC_S) {
+        if (hdlc->control.s.cmd == HDLC_S_RR || hdlc->control.s.cmd == HDLC_S_RNR) {
+            if (sess->m.state == HDLC_MONITOR_CONNECTED)
+                sess->m.seq[!frame_path] = hdlc->control.s.nr;
+            sess->m.hdlc_cntl[frame_path] = HDLC_attach(hdlc);
+        } else
+            eret2_set(-1, EPROTO, "Недопустимый в СПОДЭС тип S-frame.");
+        return 1;
+    }
+    assert(hdlc->control.type == HDLC_I);
+    if (sess->m.state == HDLC_MONITOR_CONNECTED) {
+        uint8_t win_s = sess->xid_params.win_size[frame_path];
+        /* Шагов ВПЕРЕД от seq */
+        uint8_t fwd_s = (hdlc->control.i.ns + 8 - sess->m.seq[frame_path]) % 8;
+        /* Шагов НАЗАД от seq */
+        uint8_t back_s = (sess->m.seq[frame_path] + 8 - hdlc->control.i.ns) % 8;
+
+        if (fwd_s == 0) {
+            /* Ожидаемый кадр (ns == seq) */
+            sess->m.seq[frame_path] = (sess->m.seq[frame_path] + 1) % 8;
+            if (!sess->m.hdlc_data[frame_path])
+                sess->m.hdlc_data[frame_path] = HDLC_attach(hdlc);
+            else {
+                if (HDLC_chain_append(sess->m.hdlc_data[frame_path], hdlc))
+                    eret(-1, "HDLC_chain_append() failed.");
+            }
+            retuirn HDLC_is_complete(sess->m.hdlc_data[frame_path]);
+        } else if (back_s >= 1 && back_s <= win_s) {
+            /* Дубликат принятых кадров в пределах окна */
+            return 0;
+        } else if (fwd_s >= 1 && fwd_s < win_s) {
+            /* Внутриокновый забег вперед */
+            return 0;
+        } else {
+            HDLC_SESS_monitor_set_disconnected(sess);
+            eret2_set(-1, EINVAL, "Рассинхронизация (потеря куска сессии).");
         }
     }
-
-
-    if (sess->state == HDLC_DISCONNECTED) {
-        if (hdlc->control.type == HDLC_I) {
-            if (frame_path == HDLC_C2S) {
-                if (sess->m.vs[0] != hdlc->control.i.ns)
-                    log("N(S) в пакете %d не соответствует ожидаемому V(S) %d.",
-                        hdlc->control.i.ns, sess->m.vs[0]);
-                sess->m.vs[0] = (hdlc->control.i.ns + 1) % 8;
-                sess->m.vr[0] = hdlc->control.i.nr;
-                if (STAILQ_EMPTY(&sess->m.hdlc_head[frame_path]))
-                    STAILQ_INSERT_HEAD(&sess->m.hdlc_head[frame_path], HDLC_attach(hdlc), ent);
-                else {
-                    HDLC *last = STAILQ_LAST(&sess->m.hdlc_head[frame_path]);
-                    assert(last);
-                    HDLC *p = HDLC_chain_get_last(last);
-                    if (!p) {
-                        /* В очереди hdlc_head[HDLC2S] уже лежит полный пакет. */
-                        STAILQ_INSERT_TAIL(&sess->m.hdlc_head[frame_path], HDLC_attach(hdlc), ent);
-                    } else {
-                        assert(p->fragment_bit);
-                        if (HDLC_chain_append(last, hdlc))
-                            return -1;
-                    }
-                }
-                if (!hdlc->control.i.pf) {
-                    if (hdlc->fragment_bit)
-                        /* P/F = 0, S = 1 */
-                        sess->state = HDLC_SENDING;
-                    else
-                        /* P/F = 0, S = 0 */
-                        sess->state = HDLC_SEND;
-                } else
-                    if (hdlc->fragment_bit)
-                        /* P/F = 1, S = 1 */
-                        sess->state = HDLC_SENDING_WAIT;
-                    else
-                        /* P/F = 1, S = 0 */
-                        sess->state = HDLC_SEND;
-            } else if (frame_path == HDLC_S2C) {
-            }
-        } else if (hdlc->control.type == HDLC_S) {
-        } else {
-            assert(hdlc->control.type == HDLC_U);
-        }
-    } else if ((sess->state == HDLC_CONNECTING) {
-    } else if ((sess->state == HDLC_CONNECTED) {
-    } else if ((sess->state == HDLC_SENDING) {
-    } else if ((sess->state == HDLC_SENDING_WAIT) {
-    } else if ((sess->state == HDLC_SENT) {
-    } else if ((sess->state == HDLC_RECEIVING) {
-    } else if ((sess->state == HDLC_RECEIVING_WAIT) {
-    } else if ((sess->state == HDLC_RECEIVED) {
-    } else
-        panic("Internal error.");
-    __attribute__((unreachable));
+    sess->m.seq[frame_path] = (hdlc->control.i.ns + 1) % 8;
+    if (!sess->m.hdlc_data[frame_path])
+        sess->m.hdlc_data[frame_path] = HDLC_attach(hdlc);
+    else if (HDLC_chain_append(sess->m.hdlc_data[frame_path], hdlc)) {
+        /* Если при подхвате «на лету» потерялся фрагмент цепочки — сбрасываем и начинаем с текущего */
+        HDLC_detach(sess->m.hdlc_data[frame_path]);
+        sess->m.hdlc_data[frame_path] = HDLC_attach(hdlc);
+    }
+    return HDLC_is_complete(sess->m.hdlc_data[frame_path]);
 }
-#endif
 
 int HDLC_SESS_update(HDLC_SESS *sess, HDLC *hdlc) {
     int rc, frame_path;

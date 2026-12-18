@@ -155,16 +155,18 @@ int main(int argc, char *argv[]) {
 
             int hsu_rc = HDLC_SESS_update(sess, hdlc);
             if (hsu_rc < 0) {
-                HDLC_MUX_remove_sess(sess);
+                /* HDLC_MUX_remove_sess(sess); */
                 continue;
             }
             if (!hsu_rc)
                 continue;
 
+#if 0
             HDLC_detach(hdlc);
             hdlc = HDLC_SESS_get_hdlc(sess);
             if (!hdlc)
                 continue;
+#endif
 
             /* xxx */
         } /* rc == 1 */
