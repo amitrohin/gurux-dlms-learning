@@ -997,17 +997,18 @@ int HDLC_SESS_reassemble(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
 /* HDLC_SESS_update() - процедура обработки пакетов для соединения.
  *
  * -1  - системная ошибка.
- *       [!] особенно интересны EAGAIN и EINTR.
  *  0  - никакой обработки не требуется.
- *  1  - состояние сессии изменилось, нужно обработать и сдвинуть,
- *       если нужно состояние.
+ *  1  - в сессии лежит пакет, который не является фрагментом.
  */
 int HDLC_SESS_monitor_update(HDLC_SESS *sess, HDLC *hdlc, int frame_path) {
     if (hdlc->control.type == HDLC_U) {
         if (hdlc->control.u.cmd == HDLC_U_SNRM) {
-            sess->m.vs[0] = sess->m.vs[1] = 0;
-            sess->m.vr[0] = sess->m.vr[1] = 0;
-            sess->state = HDLC_CONNECTING;
+            HDLC_XID_PARAMS_parse(sess->hdlc->);
+            for (int i = 0; i < 2; i++) {
+                sess->m[i].vs = sess->m[i].vr = 0;
+                HDLC_detach(sess->m[0].chain);
+                HDLC_detach(sess->m[0].hdlc);
+            }
         } else if (hdlc->control.u.cmd == HDLC_U_DISC) {
             
         }

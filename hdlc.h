@@ -335,12 +335,14 @@ typedef struct hdlc_sess {
     LIST_ENTRY(hdlc_sess) mux_ent;
     union {
         struct {
-            uint8_t vs[2], vr[2];
-            HDLC *hdlc[2];
-        } m;
+            uint8_t vs, vr;
+            HDLC *chain;
+            HDLC *hdlc;
+        } m[2];
         struct {
             uint8_t va, vs, vr;
             HDLC *hdlc_tx[8];
+            HDLC *chain_rx;
             HDLC *hdlc_rx;
         } c;
     };
