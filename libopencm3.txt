@@ -1,0 +1,37 @@
+Библиотека libopencm3 (STM32F1)
+
+В библиотеке libopencm3 функция настраивает режим работы и конфигурацию одного или нескольких выводов порта STM32F1.
+
+Сигнатура:
+void gpio_set_mode(uint32_t gpioport, uint8_t mode, uint8_t cnf, uint16_t gpios);
+
+Параметры:
+
+1. gpioport — идентификатор порта GPIO (GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOF, GPIOG).
+
+2. mode — направление работы вывода и максимальная скорость переключения (для выходов):
+	• GPIO_MODE_INPUT — режим входа (по умолчанию после сброса).
+	• GPIO_MODE_OUTPUT_2_MHZ — выход, максимальная частота 2 МГц.
+	• GPIO_MODE_OUTPUT_10_MHZ — выход, максимальная частота 10 МГц.
+	• GPIO_MODE_OUTPUT_50_MHZ — выход, максимальная частота 50 МГц.
+
+3. cnf — электрическая конфигурация вывода (зависит от выбранного mode):
+	• Если выбран вход (GPIO_MODE_INPUT):
+		• GPIO_CNF_INPUT_ANALOG — аналоговый вход (для АЦП).
+		• GPIO_CNF_INPUT_FLOAT — плавающий цифровой вход (без подтяжки).
+		• GPIO_CNF_INPUT_PULL_UPDOWN — вход с подтяжкой к питанию или земле (уровень задаётся отдельно через регистр ODR).
+	• Если выбран выход (GPIO_MODE_OUTPUT_...):
+		• GPIO_CNF_OUTPUT_PUSHPULL — обычный двухтактный выход (Push-Pull).
+		• GPIO_CNF_OUTPUT_OPENDRAIN — выход с открытым стоком (Open-Drain).
+		• GPIO_CNF_OUTPUT_ALTFN_PUSHPULL — альтернативная функция (UART, SPI, PWM), двухтактный выход.
+		• GPIO_CNF_OUTPUT_ALTFN_OPENDRAIN — альтернативная функция, открытый сток (например, для I2C).
+
+4. gpios — битовая маска выводов порта (GPIO0 ... GPIO15 или GPIO_ALL).
+   Несколько выводов можно объединить через логическое ИЛИ (|), например:
+   GPIO13 | GPIO14.
+
+Пример:
+	// Настроить вывод PC13 как двухтактный выход со скоростью до 2 МГц
+	gpio_set_mode(GPIOC, GPIO_MODE_OUTPUT_2_MHZ, GPIO_CNF_OUTPUT_PUSHPULL, GPIO13);
+
+(Примечание: для более новых серий STM32F0/F2/F3/F4/L1 в libopencm3 вместо этой функции используется gpio_mode_setup()).
